@@ -1,115 +1,54 @@
+# A v* tag publishes a release. Running it by hand only makes a test DMG.
 name: Release
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  release:
-    runs-on: macos-14
+  package:
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
-
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_15.2.app || sudo xcode-select -s /Applications/Xcode.app
-
-      - name: Install XcodeGen
-        run: brew install xcodegen
-
-      - name: Generate Project
-        run: xcodegen generate
+      - run: brew install xcodegen
 
       - name: Import signing certificate
         env:
-          DEVELOPER_ID_CERT_BASE64: ${{ secrets.DEVELOPER_ID_CERT_BASE64 }}
-          DEVELOPER_ID_CERT_PASSWORD: ${{ secrets.DEVELOPER_ID_CERT_PASSWORD }}
+          CERT_BASE64: ${{ secrets.DEVELOPER_ID_CERT_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.DEVELOPER_ID_CERT_PASSWORD }}
         run: |
-          KEYCHAIN_PATH=$RUNNER_TEMP/signing.keychain-db
-          KEYCHAIN_PASSWORD=$(openssl rand -hex 16)
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          PASSWORD=$(openssl rand -hex 16)
+          security create-keychain -p "$PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$PASSWORD" "$KEYCHAIN"
+          base64 --decode <<<"$CERT_BASE64" > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -P "$CERT_PASSWORD" -T /usr/bin/codesign -f pkcs12 -k "$KEYCHAIN"
+          rm "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain
 
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-
-          CERT_PATH=$RUNNER_TEMP/cert.p12
-          echo "$DEVELOPER_ID_CERT_BASE64" | base64 --decode > "$CERT_PATH"
-          security import "$CERT_PATH" -P "$DEVELOPER_ID_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain
-
-      - name: Build Release
-        run: |
-          xcodebuild -project Brewbar.xcodeproj \
-            -scheme Brewbar \
-            -configuration Release \
-            build \
-            SYMROOT=build \
-            CODE_SIGN_IDENTITY="Developer ID Application" \
-            DEVELOPMENT_TEAM=5K3SF572KK \
-            CODE_SIGN_STYLE=Manual
-
-      - name: Re-sign app with hardened runtime
-        run: |
-          APP_PATH="build/Release/Brewbar.app"
-
-          # Sign all nested binaries first, then the app bundle
-          find "$APP_PATH" -type f -perm +111 -not -name "*.plist" -not -name "*.json" | while read binary; do
-            codesign --force --sign "Developer ID Application: Mohamed ElZoghbi (5K3SF572KK)" \
-              --timestamp --options runtime "$binary" 2>/dev/null || true
-          done
-
-          # Sign the main app bundle
-          codesign --force --deep --sign "Developer ID Application: Mohamed ElZoghbi (5K3SF572KK)" \
-            --timestamp --options runtime "$APP_PATH"
-
-          # Verify
-          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
-
-      - name: Create DMG
-        run: bash scripts/build_dmg.sh
-
-      - name: Sign DMG
-        run: |
-          codesign --force --sign "Developer ID Application: Mohamed ElZoghbi (5K3SF572KK)" --timestamp Brewbar.dmg
-
-      - name: Notarize DMG
+      - name: Build, sign and notarise
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          xcrun notarytool submit Brewbar.dmg \
-            --apple-id "$APPLE_ID" \
-            --password "$APPLE_ID_PASSWORD" \
-            --team-id "$APPLE_TEAM_ID" \
-            --wait || {
-              # If notarization fails, fetch the log for debugging
-              SUBMISSION_ID=$(xcrun notarytool history \
-                --apple-id "$APPLE_ID" \
-                --password "$APPLE_ID_PASSWORD" \
-                --team-id "$APPLE_TEAM_ID" 2>&1 | head -5 | grep -oE '[0-9a-f-]{36}' | head -1)
-              if [ -n "$SUBMISSION_ID" ]; then
-                xcrun notarytool log "$SUBMISSION_ID" \
-                  --apple-id "$APPLE_ID" \
-                  --password "$APPLE_ID_PASSWORD" \
-                  --team-id "$APPLE_TEAM_ID"
-              fi
-              exit 1
-            }
+        run: scripts/package.sh
 
-          xcrun stapler staple Brewbar.dmg
-
-      - name: Clean up keychain
+      - name: Remove signing keychain
         if: always()
-        run: |
-          security delete-keychain $RUNNER_TEMP/signing.keychain-db 2>/dev/null || true
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v1
+      - uses: actions/upload-artifact@v4
         with:
-          files: Brewbar.dmg
-          generate_release_notes: true
+          name: Brewbar
+          path: build/package/Brewbar.dmg
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" build/package/Brewbar.dmg --generate-notes

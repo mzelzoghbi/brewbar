@@ -27,3 +27,6 @@ Package.resolved
 .env
 *.pem
 *.p12
+
+# Local agent settings
+.claude/
