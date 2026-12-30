@@ -2,24 +2,29 @@ import Foundation
 
 /// Everything Brewbar can measure. The order here is the order on the home panel.
 enum ReadingID: String, CaseIterable, Codable, Identifiable, Sendable {
-    case battery, processor, memory, storage
+    case battery, wifi, bluetooth, sound, network, memory, processor, storage
 
     var id: Self { self }
 
     var title: String {
         switch self {
-        case .battery: "Battery"
-        case .processor: "Processor"
-        case .memory: "Memory"
-        case .storage: "Storage"
+        case .battery: L("Battery")
+        case .wifi: L("Wi-Fi")
+        case .bluetooth: L("Bluetooth")
+        case .sound: L("Sound")
+        case .network: L("Network")
+        case .memory: L("Memory")
+        case .processor: L("Processor")
+        case .storage: L("Storage")
         }
     }
 
     var tint: Token {
         switch self {
         case .battery: .green
-        case .processor: .plum
-        case .memory: .blue
+        case .wifi, .bluetooth, .memory: .blue
+        case .sound, .processor: .plum
+        case .network: .teal
         case .storage: .gold
         }
     }
@@ -27,14 +32,18 @@ enum ReadingID: String, CaseIterable, Codable, Identifiable, Sendable {
     var icon: LineIcon {
         switch self {
         case .battery: .battery
-        case .processor: .processor
+        case .wifi: .wifi
+        case .bluetooth: .bluetooth
+        case .sound: .sound
+        case .network: .network
         case .memory: .memory
+        case .processor: .processor
         case .storage: .storage
         }
     }
 
     /// True when a high value is bad news. Buddy's mood depends on it.
-    var isHighBad: Bool { self != .battery }
+    var isHighBad: Bool { [.network, .memory, .processor, .storage].contains(self) }
 }
 
 /// One measured value, ready to show. `percent` is nil when it could not be measured.
@@ -42,6 +51,8 @@ struct Reading: Equatable, Sendable {
     let id: ReadingID
     var percent: Double?
     var valueText: String
+    /// The quieter second line on the home panel.
+    var note = ""
 
     static func unavailable(_ id: ReadingID) -> Reading {
         Reading(id: id, percent: nil, valueText: "–")
@@ -50,8 +61,5 @@ struct Reading: Equatable, Sendable {
     /// Between 0 and 1. A value that could not be measured draws as an empty track.
     var fraction: Double { min(max((percent ?? 0) / 100, 0), 1) }
 
-    var spokenText: String {
-        guard let percent else { return "\(id.title) not available" }
-        return "\(id.title) \(Int(percent.rounded())) percent"
-    }
+    var spokenText: String { valueText == "–" ? L("%@ not available", id.title) : "\(id.title) \(valueText)" }
 }

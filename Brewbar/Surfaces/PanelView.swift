@@ -12,6 +12,8 @@ struct PanelView: View {
     let store: ReadingStore
     let settings: SettingsStore
     let model: PanelModel
+    let location: LocationAccess
+    let sampler: Sampler
     var openSettings: () -> Void = {}
     var onResize: (CGSize) -> Void = { _ in }
 
@@ -20,15 +22,16 @@ struct PanelView: View {
             if let page = model.page {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 8) {
-                        IconButton(icon: .back, label: "Back") { model.page = nil }
+                        IconButton(icon: .back, label: L("Back")) { model.page = nil }
                         Text(page.title).titleText().accessibilityAddTraits(.isHeader)
                     }
-                    ReadingPage(id: page, store: store)
+                    ReadingPage(id: page, store: store, location: location, sampler: sampler)
                 }
             } else {
-                HomeView(store: store, style: settings.icon, open: { model.page = $0 }, openSettings: openSettings)
+                HomeView(store: store, open: { model.page = $0 }, openSettings: openSettings)
             }
         }
+        .spoken(in: settings.language)
         .foregroundStyle(.token(.ink))
         .padding(14)
         .frame(width: Self.width)
@@ -37,69 +40,75 @@ struct PanelView: View {
     }
 }
 
+extension View {
+    /// Mirrors the layout for Arabic, and starts over when the language changes so every text is looked up again.
+    func spoken(in language: Language) -> some View {
+        id(language)
+            .environment(\.locale, language.locale)
+            .environment(\.layoutDirection, language.isRightToLeft ? .rightToLeft : .leftToRight)
+    }
+}
+
+/// One row for each reading. Sound also has its slider here.
 struct HomeView: View {
     let store: ReadingStore
-    let style: IconStyle
     let open: (ReadingID) -> Void
     let openSettings: () -> Void
 
     var body: some View {
-        let readings = store.slots(for: style).map(store.reading)
-        VStack(spacing: 10) {
-            HStack(spacing: 18) {
-                GlyphView(style: style, readings: readings, size: 78)
-                VStack(spacing: 3) {
-                    ForEach(Array(readings.enumerated()), id: \.offset) { _, reading in
-                        Button { open(reading.id) } label: {
-                            HStack {
-                                Text(reading.id.title).bodyText().foregroundStyle(.token(.dim))
-                                Spacer()
-                                Text(reading.valueText).bodyText(.semibold)
-                                    .foregroundStyle(.token(style.palette == .automatic ? reading.id.tint : .ink))
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(reading.spokenText)
+        VStack(spacing: 8) {
+            VStack(spacing: 0) {
+                ForEach(store.available) { id in
+                    row(store.reading(id))
+                    if id == .sound, let sound = store.sound {
+                        VolumeSlider(sound: sound).padding(.leading, 50).padding(.trailing, 8).padding(.bottom, 6)
                     }
                 }
             }
-            .padding(.horizontal, 6).padding(.top, 6).padding(.bottom, 4)
-
-            Grid(horizontalSpacing: 6, verticalSpacing: 0) {
-                let ids = store.available
-                ForEach(Array(stride(from: 0, to: ids.count, by: 2)), id: \.self) { index in
-                    GridRow {
-                        tile(ids[index])
-                        if index + 1 < ids.count { tile(ids[index + 1]) } else { Color.clear.frame(height: 1) }
-                    }
-                }
-            }
-            .padding(.horizontal, 5).padding(.vertical, 3)
-            .lifted(radius: 14)
-
             HStack {
                 Text("Brewbar \(AppInfo.version)").captionText().padding(.leading, 4)
                 Spacer()
-                IconButton(icon: .settings, label: "Settings", action: openSettings)
+                IconButton(icon: .settings, label: L("Settings"), action: openSettings)
             }
         }
     }
 
-    private func tile(_ id: ReadingID) -> some View {
-        let reading = store.reading(id)
+    private func row(_ reading: Reading) -> some View {
+        let id = reading.id
+        let isOff = id == .wifi && store.wifi?.isOn == false || id == .bluetooth && store.bluetooth?.isOn == false
         return Button { open(id) } label: {
-            HStack(spacing: 8) {
-                LineIconView(icon: id.icon).foregroundStyle(.token(id.tint))
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(id.title).captionText()
-                    Text(reading.valueText).bodyText(.semibold)
+            HStack(spacing: 10) {
+                LineIconView(icon: id.icon, size: 18)
+                    .foregroundStyle(isOff ? .token(.ink) : Color.white)
+                    .frame(width: 32, height: 32)
+                    .background(isOff ? .token(.fillStrong) : id.tint.badgeColor, in: Circle())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(id.title).bodyText(.semibold)
+                    if !reading.note.isEmpty { Text(reading.note).captionText().lineLimit(1) }
                 }
-                Spacer(minLength: 0)
+                Spacer(minLength: 8)
+                Text(reading.valueText).bodyText(.semibold).fixedSize()
+                // The back arrow, turned to point forward.
+                LineIconView(icon: .back, size: 14).pointsForward().foregroundStyle(.token(.dim)).opacity(0.7)
             }
-            .padding(.horizontal, 8).padding(.vertical, 5)
-            .frame(maxWidth: .infinity, minHeight: 36)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 43)
         }
-        .buttonStyle(BrewButtonStyle(kind: .plain))
-        .accessibilityLabel("\(id.title), \(reading.percent == nil ? "not available" : reading.valueText)")
+        .buttonStyle(BrewButtonStyle(kind: .plain, radius: 11))
+        .accessibilityLabel([id.title, reading.valueText == "–" ? L("%@ not available", id.title) : reading.valueText, reading.note]
+            .filter { !$0.isEmpty }.joined(separator: ", "))
+    }
+}
+
+struct VolumeSlider: View {
+    let sound: SoundInfo
+
+    var body: some View {
+        if let volume = sound.volume {
+            BrewSlider(label: L("Volume"), value: Binding { sound.isMuted ? 0 : volume } set: { SoundSystem.setVolume($0) },
+                       range: 0...1, spoken: sound.valueText)
+        } else {
+            Text(L("This device sets its own volume.")).captionText().frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }

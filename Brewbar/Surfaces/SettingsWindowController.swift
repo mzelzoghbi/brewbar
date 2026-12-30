@@ -17,6 +17,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func show() {
         let window = window ?? makeWindow()
         self.window = window
+        window.title = L("Settings")
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
         onVisibilityChange(true)
@@ -25,7 +26,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private func makeWindow() -> NSWindow {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 600),
                               styleMask: [.titled, .closable], backing: .buffered, defer: true)
-        window.title = "Settings"
+        window.title = L("Settings")
         window.titlebarAppearsTransparent = true
         window.backgroundColor = Token.solid.nsColor
         window.isReleasedWhenClosed = false

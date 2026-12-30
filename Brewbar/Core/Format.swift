@@ -3,30 +3,54 @@ import Foundation
 enum Format {
     static func percent(_ value: Double) -> String { "\(Int(value.rounded()))%" }
 
+    static func number(_ value: Double, digits: Int) -> String {
+        String(format: "%.\(digits)f", locale: Language.current.locale, value)
+    }
+
+    /// Keeps "158 GB" in that order inside right to left text.
+    private static func unit(_ number: String, _ unit: String) -> String {
+        let text = "\(number) \(unit)"
+        return Language.current.isRightToLeft ? "\u{2066}\(text)\u{2069}" : text
+    }
+
     /// Memory, in the 1024 based gigabytes Activity Monitor shows.
-    static func memory(_ bytes: UInt64) -> String {
+    static func memory(_ bytes: UInt64, digits: Int = 1) -> String {
         let gigabytes = Double(bytes) / 1_073_741_824
         return gigabytes >= 0.1 || bytes == 0
-            ? String(format: "%.1f GB", gigabytes)
-            : String(format: "%.0f MB", Double(bytes) / 1_048_576)
+            ? unit(number(gigabytes, digits: digits), "GB")
+            : unit(number(Double(bytes) / 1_048_576, digits: 0), "MB")
     }
 
     /// Storage, in the 1000 based units Finder shows.
     static func disk(_ bytes: Int64) -> String {
         let gigabytes = Double(bytes) / 1e9
-        if gigabytes >= 1000 { return String(format: "%.1f TB", gigabytes / 1000) }
-        if gigabytes >= 10 { return String(format: "%.0f GB", gigabytes) }
-        return String(format: "%.1f GB", gigabytes)
+        if gigabytes >= 1000 { return unit(number(gigabytes / 1000, digits: 1), "TB") }
+        return unit(number(gigabytes, digits: gigabytes >= 10 ? 0 : 1), "GB")
     }
 
-    /// "5h 12m", "40m"
-    static func duration(minutes: Int) -> String {
-        minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes)m"
+    /// Bytes a second: "1.4 MB/s", "48 KB/s"
+    static func rate(_ bytes: Double) -> String {
+        bytes >= 999_500 ? unit(number(bytes / 1e6, digits: 1), "MB/s") : unit(number(bytes / 1000, digits: 0), "KB/s")
     }
+
+    static func watts(_ value: Double) -> String { unit(number(value, digits: 1), "W") }
+    static func megabits(_ value: Double) -> String { unit(number(value, digits: 0), "Mbps") }
+
+    /// "5h 12m", "40m"
+    static func duration(minutes: Int) -> String { time(TimeInterval(minutes * 60), units: [.hour, .minute]) }
 
     /// "6d 4h", "4h 10m"
     static func uptime(_ seconds: TimeInterval) -> String {
-        let hours = Int(seconds) / 3600
-        return hours >= 24 ? "\(hours / 24)d \(hours % 24)h" : duration(minutes: Int(seconds) / 60)
+        time(seconds, units: seconds >= 86400 ? [.day, .hour] : [.hour, .minute])
+    }
+
+    private static func time(_ seconds: TimeInterval, units: NSCalendar.Unit) -> String {
+        let formatter = DateComponentsFormatter()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Language.current.locale
+        formatter.calendar = calendar
+        formatter.allowedUnits = units
+        formatter.unitsStyle = .abbreviated
+        return formatter.string(from: seconds) ?? ""
     }
 }

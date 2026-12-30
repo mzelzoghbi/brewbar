@@ -15,22 +15,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sampler = Sampler(store: store)
         sampler.start()
 
+        let location = LocationAccess()
         settingsWindow = SettingsWindowController(store: store, settings: settings)
         settingsWindow.onVisibilityChange = { [weak self] in self?.setSurface("settings", open: $0) }
 
-        panel = PanelController(store: store, settings: settings) { [weak self] in self?.settingsWindow.show() }
+        panel = PanelController(store: store, settings: settings, location: location, sampler: sampler) { [weak self] in self?.settingsWindow.show() }
         panel.onVisibilityChange = { [weak self] isOpen in
             self?.setSurface("panel", open: isOpen)
-            self?.statusItem.setHighlighted(isOpen)
+            self?.statusItem.setPanelOpen(isOpen)
         }
 
         statusItem = StatusItemController(store: store, settings: settings)
-        statusItem.onClick = { [weak self] isRight in
+        statusItem.onClick = { [weak self] click in
             guard let self else { return }
-            let frame = statusItem.frame, screen = statusItem.item.button?.window?.screen
+            let screen = statusItem.item.button?.window?.screen
             // A right click always lands on home, a left click also closes.
-            if isRight { panel.open(under: frame, on: screen) } else { panel.toggle(under: frame, on: screen) }
+            if click.isRight {
+                panel.open(under: click.frame, on: screen)
+            } else {
+                panel.toggle(under: click.frame, on: screen, page: click.page)
+            }
         }
+        panel.iconFrame = { [weak self] in self?.statusItem.frame ?? .zero }
+        sampler.onMoment = { [weak self] in self?.statusItem.say($0) }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -57,9 +64,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Never visible, but it makes the usual shortcuts work while a Brewbar window is in front.
     private func makeMainMenu() -> NSMenu {
         let app = NSMenu()
-        app.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",").target = self
-        app.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        app.addItem(withTitle: "Quit Brewbar", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.addItem(withTitle: L("Settings") + "…", action: #selector(showSettings), keyEquivalent: ",").target = self
+        app.addItem(withTitle: L("Close window"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        app.addItem(withTitle: L("Quit Brewbar"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let main = NSMenu()
         let item = NSMenuItem()
         item.submenu = app

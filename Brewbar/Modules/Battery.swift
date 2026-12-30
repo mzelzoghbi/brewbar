@@ -16,16 +16,16 @@ struct BatteryInfo: Equatable, Sendable {
 
     var headline: String {
         switch power {
-        case .battery: minutes.map { "\(Format.duration(minutes: $0)) left" } ?? "Working out time left"
-        case .charging: minutes.map { "\(Format.duration(minutes: $0)) to full" } ?? "Charging"
-        case .full: "Fully charged"
-        case .pluggedIn: "Plugged in, not charging"
+        case .battery: minutes.map { L("%@ left", Format.duration(minutes: $0)) } ?? L("Working out time left")
+        case .charging: minutes.map { L("%@ to full", Format.duration(minutes: $0)) } ?? L("Charging")
+        case .full: L("Fully charged")
+        case .pluggedIn: L("Plugged in, not charging")
         }
     }
 
     var detail: String {
-        guard let watts, watts >= 0.1 else { return power == .battery ? "On battery" : "On power adapter" }
-        return String(format: power == .battery ? "Using %.1f W" : "Charging at %.1f W", watts)
+        guard let watts, watts >= 0.1 else { return power == .battery ? L("On battery") : L("On power adapter") }
+        return power == .battery ? L("Using %@", Format.watts(watts)) : L("Charging at %@", Format.watts(watts))
     }
 
     /// Builds the reading from what IOKit reports. Nil means this Mac has no battery.
@@ -95,17 +95,6 @@ struct BatteryHealth: Equatable, Sendable {
     }
 
     static func read() async -> BatteryHealth? {
-        await Task.detached(priority: .utility) {
-            let process = Process()
-            process.executableURL = URL(filePath: "/usr/sbin/system_profiler")
-            process.arguments = ["SPPowerDataType", "-json"]
-            let output = Pipe()
-            process.standardOutput = output
-            process.standardError = FileHandle.nullDevice
-            guard (try? process.run()) != nil else { return nil }
-            let data = output.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            return parse(data)
-        }.value
+        await SystemReport.read("SPPowerDataType").flatMap(parse)
     }
 }

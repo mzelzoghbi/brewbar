@@ -1,0 +1,83 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSLocationWhenInUseUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS needs this to show the name of your Wi-Fi network. Your location stays on this Mac."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يحتاج macOS إلى هذا الإذن لإظهار اسم شبكة الواي فاي. يبقى موقعك على هذا الـ Mac."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS ne montre le nom des réseaux qu’aux apps ayant accès à la position. Votre position reste sur ce Mac."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS zeigt Netzwerknamen nur Apps mit Zugriff auf den Standort. Dein Standort bleibt auf diesem Mac."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS solo muestra los nombres de las redes a las apps con acceso a la ubicación. Tu ubicación se queda en este Mac."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS mostra i nomi delle reti solo alle app con accesso alla posizione. La tua posizione resta su questo Mac."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O macOS só mostra nomes de redes a apps com acesso à localização. Sua localização fica neste Mac."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS ağ adlarını yalnızca konum erişimi olan uygulamalara gösterir. Konumunuz bu Mac’te kalır."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS показывает имена сетей только приложениям с доступом к геопозиции. Ваша геопозиция остаётся на этом Mac."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 仅向有定位权限的 App 显示网络名称。你的位置只保留在这台 Mac 上。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOSは、位置情報へのアクセスを許可したアプリにだけネットワーク名を表示します。位置情報はこのMacの中だけで使われます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS는 위치 접근이 허용된 앱에만 네트워크 이름을 보여 줍니다. 위치 정보는 이 Mac에만 남습니다."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

@@ -3,6 +3,15 @@ import SwiftUI
 /// The drawn line icons, in a 24 x 24 box. The strings come from `P` in the design file.
 enum LineIcon: String, CaseIterable, Sendable {
     case battery = "M3 8h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2ZM22.5 11v2M5 11v2M8.5 11v2M12 11v2"
+    case wifi = "M2 9a15 15 0 0 1 20 0M5.5 13a10 10 0 0 1 13 0M9 16.7a5 5 0 0 1 6 0M12 20h.01"
+    case bluetooth = "m7 7 10 10-5 4V3l5 4L7 17"
+    case sound = "M4 9v6h4l5 4V5L8 9ZM16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"
+    case network = "M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4"
+    case microphone = "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3ZM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"
+    case bell = "M6 16V11a6 6 0 0 1 12 0v5l1.500 2h-15ZM10 21h4"
+    case up = "m6 15 6-6 6 6"
+    case down = "m6 9 6 6 6-6"
+    case remove = "m6 6 12 12M18 6 6 18"
     case memory = "M3 7h18v9H3ZM6 16v3M10 16v3M14 16v3M18 16v3M7.5 10v3M12 10v3M16.5 10v3"
     case processor = "M6 6h12v12H6ZM10 10h4v4h-4ZM9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"
     case storage = "M4 5h16l2 9v5H2v-5ZM2 14h20M17.5 16.7h.01"
@@ -11,12 +20,26 @@ enum LineIcon: String, CaseIterable, Sendable {
     case window = "M3 5h18v14H3ZM3 9h18"
 }
 
+extension View {
+    /// The back arrow is drawn pointing left. Right to left languages go back the other way.
+    func pointsBack(_ applies: Bool = true) -> some View { modifier(ArrowDirection(flips: applies ? .rightToLeft : nil)) }
+    func pointsForward() -> some View { modifier(ArrowDirection(flips: .leftToRight)) }
+}
+
+private struct ArrowDirection: ViewModifier {
+    let flips: LayoutDirection?
+    @Environment(\.layoutDirection) private var direction
+    func body(content: Content) -> some View { content.scaleEffect(x: direction == flips ? -1 : 1) }
+}
+
 struct LineIconView: View {
     let icon: LineIcon
     var size: CGFloat = 16
 
     private struct Drawing: Shape {
         let path: Path
+        // Shapes mirror themselves in right to left languages. A battery or a Bluetooth sign must not.
+        var layoutDirectionBehavior: LayoutDirectionBehavior { .fixed }
         func path(in rect: CGRect) -> Path {
             path.applying(CGAffineTransform(scaleX: rect.width / 24, y: rect.height / 24))
         }

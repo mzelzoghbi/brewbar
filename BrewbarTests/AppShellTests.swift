@@ -14,7 +14,7 @@ struct AppShellTests {
         let delegate = try #require(NSApp.delegate as? AppDelegate)
         let button = try #require(delegate.statusItem.item.button)
         #expect(button.image != nil)
-        #expect(button.accessibilityLabel()?.contains("Memory") == true)
+        #expect(button.accessibilityLabel()?.contains(ReadingID.memory.title) == true)
     }
 
     @Test func panelStaysOnScreenAndUnderTheIcon() {

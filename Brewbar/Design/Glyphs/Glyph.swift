@@ -40,15 +40,30 @@ struct Glyph: Equatable, Sendable {
         context.restoreGState()
     }
 
-    /// Mono is a template, so macOS tints it like any other menu bar icon.
-    func image(size: CGFloat) -> NSImage {
-        let image = NSImage(size: NSSize(width: size, height: size), flipped: true) { _ in
-            guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            draw(in: context, size: size)
-            return true
+    /// Where the drawing sits in the box.
+    private var visible: CGRect {
+        switch style.shape {
+        case .slashes: CGRect(x: 1.2, y: 2.7, width: 21.6, height: 18.6)
+        case .arches: CGRect(x: 0.75, y: 6.75, width: 22.5, height: 12.5)
+        case .dial: CGRect(x: 1.15, y: 4.15, width: 21.7, height: 18.1)
+        case .halo: CGRect(x: 1.35, y: 0.35, width: 21.3, height: 21.4)
+        case .buddy: CGRect(x: 2, y: 2, width: 20, height: 20)
         }
-        image.isTemplate = style.palette == .mono
-        return image
+    }
+
+    /// The size of the visible drawing at a chosen height. Wide shapes stop at 1.25 times that height.
+    func fitted(height: CGFloat) -> CGSize {
+        let scale = min(height / visible.height, 1.25 * height / visible.width)
+        return CGSize(width: visible.width * scale, height: visible.height * scale)
+    }
+
+    /// Draws so that the visible part fills `fitted(height:)` from the given corner.
+    func draw(in context: CGContext, at origin: CGPoint, height: CGFloat) {
+        let scale = fitted(height: height).height / visible.height
+        context.saveGState()
+        context.translateBy(x: origin.x - visible.minX * scale, y: origin.y - visible.minY * scale)
+        draw(in: context, size: Self.box * scale)
+        context.restoreGState()
     }
 }
 

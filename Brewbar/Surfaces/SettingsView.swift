@@ -2,9 +2,26 @@ import ServiceManagement
 import SwiftUI
 
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case icon = "Icon", general = "General"
+    case icon, readings, moments, general
     var id: Self { self }
-    var symbol: LineIcon { self == .icon ? .window : .settings }
+
+    var title: String {
+        switch self {
+        case .icon: L("Icon")
+        case .readings: L("Readings")
+        case .moments: L("Moments")
+        case .general: L("General")
+        }
+    }
+
+    var symbol: LineIcon {
+        switch self {
+        case .icon: .window
+        case .readings: .up
+        case .moments: .bell
+        case .general: .settings
+        }
+    }
 }
 
 struct SettingsView: View {
@@ -19,7 +36,7 @@ struct SettingsView: View {
                     Button { tab = item } label: {
                         HStack(spacing: 8) {
                             LineIconView(icon: item.symbol)
-                            Text(item.rawValue).bodyText()
+                            Text(item.title).bodyText()
                             Spacer()
                         }
                         .padding(.horizontal, 9).frame(minHeight: 32)
@@ -37,13 +54,16 @@ struct SettingsView: View {
                 Group {
                     switch tab {
                     case .icon: IconSettings(store: store, settings: settings)
-                    case .general: GeneralSettings()
+                    case .readings: ReadingSettings(store: store, settings: settings)
+                    case .moments: MomentSettings(settings: settings)
+                    case .general: GeneralSettings(settings: settings)
                     }
                 }
                 .padding(18)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .spoken(in: settings.language)
         .foregroundStyle(.token(.ink))
         .background(.token(.solid))
     }
@@ -78,28 +98,30 @@ private struct IconSettings: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Colour").bodyText(.semibold).accessibilityAddTraits(.isHeader)
+                Text(L("Colour")).bodyText(.semibold).accessibilityAddTraits(.isHeader)
                 WrapLayout(spacing: 6) {
                     ForEach(IconPalette.allCases, id: \.self) { palette in paletteButton(palette) }
                 }
             }
 
             RowGroup {
-                Row("Finish", note: finishNote, isFirst: true) {
-                    SegmentedChoice(label: "Finish", options: finishes.map { ($0, $0.title) }, selection: finishBinding)
+                Row(L("Finish"), note: finishNote, isFirst: true) {
+                    SegmentedChoice(label: L("Finish"), options: finishes.map { ($0, $0.title) }, selection: finishBinding)
                 }
                 if settings.icon.shape != .buddy {
-                    Row("Weight") {
-                        SegmentedChoice(label: "Weight", options: IconWeight.allCases.map { ($0, $0.title) },
+                    Row(L("Weight")) {
+                        SegmentedChoice(label: L("Weight"), options: IconWeight.allCases.map { ($0, $0.title) },
                                         selection: $settings.icon.weight)
                     }
                 }
-                Row("Icon size") {
-                    SegmentedChoice(label: "Icon size", options: IconSize.allCases.map { ($0, $0.title) },
-                                    selection: $settings.icon.size)
+                Row(L("Icon size")) {
+                    let size = Format.number(settings.icon.points, digits: 1)
+                    BrewSlider(label: L("Icon size"), value: $settings.icon.points, range: IconStyle.sizes, step: 0.5, spoken: size)
+                        .frame(width: 170)
+                    Text(size).bodyText(.semibold).frame(width: 36, alignment: .trailing).accessibilityHidden(true)
                 }
-                Row("Show the first reading as a number") {
-                    LabelledSwitch(label: "Show the first reading as a number", isOn: $settings.icon.showsNumber)
+                Row(L("Show the first reading as a number")) {
+                    LabelledSwitch(label: L("Show the first reading as a number"), isOn: $settings.icon.showsNumber)
                 }
             }
         }
@@ -111,7 +133,7 @@ private struct IconSettings: View {
 
     private var finishNote: String? {
         settings.icon.finish == .gradient && settings.icon.palette.colors == nil
-            ? "Gradient needs a colour other than Automatic or Mono" : nil
+            ? L("Gradient needs a colour other than Automatic or Mono") : nil
     }
 
     private var finishBinding: Binding<IconFinish> {
@@ -175,21 +197,116 @@ private struct IconSettings: View {
     }
 }
 
+/// What the icon unfolds into when you point at it.
+private struct ReadingSettings: View {
+    let store: ReadingStore
+    @Bindable var settings: SettingsStore
+
+    var body: some View {
+        let chosen = settings.choices.unfold.filter(store.available.contains)
+        let others = store.available.filter { !chosen.contains($0) }
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L("Point at the icon and it opens into these. Pick up to five.")).bodyText().foregroundStyle(.token(.dim))
+            RowGroup {
+                if chosen.isEmpty {
+                    Row(L("Nothing chosen yet"), isFirst: true) { EmptyView() }
+                }
+                ForEach(Array(chosen.enumerated()), id: \.element) { index, id in
+                    Row(title: id.title, isFirst: index == 0) {
+                        LineIconView(icon: id.icon).foregroundStyle(.token(id.tint))
+                    } trailing: {
+                        HStack(spacing: 0) {
+                            IconButton(icon: .up, label: L("Move %@ up", id.title)) { move(chosen, index, by: -1) }
+                                .disabled(index == 0).opacity(index == 0 ? 0.3 : 1)
+                            IconButton(icon: .down, label: L("Move %@ down", id.title)) { move(chosen, index, by: 1) }
+                                .disabled(index == chosen.count - 1).opacity(index == chosen.count - 1 ? 0.3 : 1)
+                            IconButton(icon: .remove, label: L("Remove %@", id.title)) {
+                                settings.choices.unfold = chosen.filter { $0 != id }
+                            }
+                        }
+                    }
+                }
+            }
+            if !others.isEmpty {
+                Text(L("Add")).bodyText(.semibold).accessibilityAddTraits(.isHeader)
+                WrapLayout(spacing: 6) {
+                    ForEach(others) { id in
+                        Button { settings.choices.unfold = chosen + [id] } label: {
+                            HStack(spacing: 7) {
+                                LineIconView(icon: id.icon)
+                                Text(id.title).bodyText(.medium)
+                            }
+                            .padding(.horizontal, 13).frame(minHeight: 32)
+                        }
+                        .buttonStyle(BrewButtonStyle())
+                        .disabled(chosen.count >= SettingsStore.unfoldLimit)
+                        .opacity(chosen.count >= SettingsStore.unfoldLimit ? 0.4 : 1)
+                    }
+                }
+            }
+        }
+    }
+
+    private func move(_ chosen: [ReadingID], _ index: Int, by step: Int) {
+        var list = chosen
+        guard list.indices.contains(index + step) else { return }
+        list.swapAt(index, index + step)
+        settings.choices.unfold = list
+    }
+}
+
+private struct MomentSettings: View {
+    @Bindable var settings: SettingsStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L("The icon speaks up for three seconds, then folds away.")).bodyText().foregroundStyle(.token(.dim))
+            RowGroup {
+                ForEach(Moment.Kind.allCases, id: \.self) { kind in
+                    Row(kind.title, isFirst: kind == Moment.Kind.allCases.first) {
+                        LabelledSwitch(label: kind.title, isOn: Binding { !settings.choices.silenced.contains(kind) } set: { isOn in
+                            if isOn { settings.choices.silenced.remove(kind) } else { settings.choices.silenced.insert(kind) }
+                        })
+                    }
+                }
+            }
+        }
+    }
+}
+
 private struct GeneralSettings: View {
+    @Bindable var settings: SettingsStore
     // The system is the only record of this, so ask it instead of keeping our own flag.
     @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
     @State private var problem: String?
 
     var body: some View {
-        RowGroup {
-            Row("Open at login", note: problem, isFirst: true) {
-                LabelledSwitch(label: "Open at login", isOn: Binding { opensAtLogin } set: { setOpensAtLogin($0) })
+        VStack(spacing: 16) {
+            RowGroup {
+                Row(L("Language"), isFirst: true) {
+                    Picker(L("Language"), selection: Binding { settings.language } set: { settings.choices.language = $0 }) {
+                        ForEach(Language.allCases) { Text(verbatim: $0.title).tag($0) }
+                    }
+                    .labelsHidden().fixedSize()
+                }
+                Row(L("Glass panel"), note: L("Turn it off for a plain background that is easier to read.")) {
+                    LabelledSwitch(label: L("Glass panel"), isOn: $settings.choices.usesGlass)
+                }
             }
-            ValueRow(title: "Version", value: "\(AppInfo.version) (\(AppInfo.build))")
-            Row("Quit Brewbar") { TextButton(title: "Quit") { NSApp.terminate(nil) } }
+            system
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             opensAtLogin = SMAppService.mainApp.status == .enabled
+        }
+    }
+
+    private var system: some View {
+        RowGroup {
+            Row(L("Open at login"), note: problem, isFirst: true) {
+                LabelledSwitch(label: L("Open at login"), isOn: Binding { opensAtLogin } set: { setOpensAtLogin($0) })
+            }
+            ValueRow(title: L("Version"), value: "\(AppInfo.version) (\(AppInfo.build))")
+            Row(L("Quit Brewbar")) { TextButton(title: L("Quit")) { NSApp.terminate(nil) } }
         }
     }
 
@@ -198,10 +315,10 @@ private struct GeneralSettings: View {
         do {
             if isOn { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {
-            problem = "macOS did not allow this. Check Login Items in System Settings."
+            problem = L("macOS did not allow this. Check Login Items in System Settings.")
         }
         if SMAppService.mainApp.status == .requiresApproval {
-            problem = "Turn Brewbar on under Login Items in System Settings."
+            problem = L("Turn Brewbar on under Login Items in System Settings.")
             SMAppService.openSystemSettingsLoginItems()
         }
         opensAtLogin = SMAppService.mainApp.status == .enabled

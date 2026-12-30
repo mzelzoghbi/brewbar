@@ -2,7 +2,25 @@ import Darwin
 import Foundation
 
 struct ProcessorInfo: Equatable, Sendable {
-    enum Heat: Sendable { case cool, warm, hot }
+    enum Heat: Sendable {
+        case cool, warm, hot
+
+        var title: String {
+            switch self {
+            case .cool: L("Running cool")
+            case .warm: L("Getting warm")
+            case .hot: L("Running hot")
+            }
+        }
+
+        static var current: Heat {
+            switch Foundation.ProcessInfo.processInfo.thermalState {
+            case .nominal: .cool
+            case .fair: .warm
+            default: .hot
+            }
+        }
+    }
 
     var percent: Double
     var load: [Double]
@@ -34,11 +52,6 @@ struct ProcessorSampler {
         var load = [0.0, 0, 0]
         getloadavg(&load, 3)
         let process = Foundation.ProcessInfo.processInfo
-        let heat: ProcessorInfo.Heat = switch process.thermalState {
-        case .nominal: .cool
-        case .fair: .warm
-        default: .hot
-        }
         var boot = timeval()
         var size = MemoryLayout<timeval>.size
         sysctlbyname("kern.boottime", &boot, &size, nil, 0)
@@ -46,7 +59,7 @@ struct ProcessorSampler {
             percent: percent, load: load,
             uptime: Date().timeIntervalSince1970 - Double(boot.tv_sec),
             cores: process.processorCount,
-            heat: heat)
+            heat: .current)
     }
 
     private static func ticks() -> Ticks? {

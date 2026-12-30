@@ -19,13 +19,16 @@ final class PanelController: NSObject {
     private(set) var isOpen = false
 
     private let window: Window
-    private let backdrop = GlassBackdrop(radius: radius)
+    private let backdrop: GlassBackdrop
     private var anchor = NSRect.zero
     private var visible = NSRect.zero
     private var height: CGFloat = 300
     private var clickMonitor: Any?
+    /// The whole menu bar item. A click there is handled by the item, not as a click outside.
+    var iconFrame: () -> NSRect = { .zero }
 
-    init(store: ReadingStore, settings: SettingsStore, openSettings: @escaping () -> Void) {
+    init(store: ReadingStore, settings: SettingsStore, location: LocationAccess, sampler: Sampler, openSettings: @escaping () -> Void) {
+        backdrop = GlassBackdrop(radius: Self.radius, settings: settings)
         window = Window(contentRect: NSRect(x: 0, y: 0, width: PanelView.width, height: 300),
                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         super.init()
@@ -40,7 +43,7 @@ final class PanelController: NSObject {
         window.setAccessibilityLabel("Brewbar")
         window.onEscape = { [weak self] in self?.goBack() }
 
-        let view = PanelView(store: store, settings: settings, model: model, openSettings: { [weak self] in
+        let view = PanelView(store: store, settings: settings, model: model, location: location, sampler: sampler, openSettings: { [weak self] in
             self?.close()
             openSettings()
         }, onResize: { [weak self] in self?.fit(height: $0.height) })
@@ -50,9 +53,9 @@ final class PanelController: NSObject {
         window.contentView = backdrop
     }
 
-    /// Opens under `anchor`, the icon's frame on screen, or closes when already open.
-    func toggle(under anchor: NSRect, on screen: NSScreen?) {
-        if isOpen { close() } else { open(under: anchor, on: screen) }
+    /// Opens under `anchor`, or closes when that page is already open. Nil is home.
+    func toggle(under anchor: NSRect, on screen: NSScreen?, page: ReadingID? = nil) {
+        if isOpen, page == nil || page == model.page { close() } else { open(under: anchor, on: screen, page: page) }
     }
 
     func open(under anchor: NSRect, on screen: NSScreen?, page: ReadingID? = nil) {
@@ -60,7 +63,10 @@ final class PanelController: NSObject {
         self.anchor = anchor
         visible = screen.visibleFrame
         model.page = page
-        guard !isOpen else { return }
+        guard !isOpen else {
+            window.setFrame(frame, display: true)
+            return
+        }
         isOpen = true
         onVisibilityChange(true)
         window.contentView?.layoutSubtreeIfNeeded()
@@ -86,7 +92,7 @@ final class PanelController: NSObject {
         // Clicks in other apps. Mouse monitors need no permission.
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, !self.anchor.contains(NSEvent.mouseLocation) else { return }
+                guard let self, !self.iconFrame().contains(NSEvent.mouseLocation) else { return }
                 self.close()
             }
         }
@@ -124,14 +130,17 @@ final class PanelController: NSObject {
     }
 }
 
-/// Real glass on macOS 26 and later, a blurred material before that, plain colour with Reduce Transparency.
+/// Real glass on macOS 26 and later and a blurred material before that.
+/// Plain colour when the user turns glass off, here or with Reduce Transparency.
 @MainActor
 final class GlassBackdrop: NSView {
     private let radius: CGFloat
+    private let settings: SettingsStore
     private var content: NSView?
 
-    init(radius: CGFloat) {
+    init(radius: CGFloat, settings: SettingsStore) {
         self.radius = radius
+        self.settings = settings
         super.init(frame: .zero)
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(rebuild),
@@ -142,6 +151,14 @@ final class GlassBackdrop: NSView {
 
     func setContent(_ view: NSView) {
         content = view
+        track()
+    }
+
+    /// Rebuilds now, and again when the glass switch changes.
+    private func track() {
+        withObservationTracking { _ = settings.choices.usesGlass } onChange: { [weak self] in
+            Task { @MainActor in self?.track() }
+        }
         rebuild()
     }
 
@@ -150,7 +167,7 @@ final class GlassBackdrop: NSView {
         content.removeFromSuperview()
         subviews.forEach { $0.removeFromSuperview() }
 
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+        if !settings.choices.usesGlass || NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
             fill(self, with: SolidView(token: .solid, radius: radius))
             fill(self, with: content)
         } else if #available(macOS 26.0, *) {

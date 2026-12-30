@@ -3,9 +3,21 @@ import SwiftUI
 struct ReadingPage: View {
     let id: ReadingID
     let store: ReadingStore
+    let location: LocationAccess
+    let sampler: Sampler
 
     var body: some View {
         switch id {
+        case .wifi:
+            if let info = store.wifi { WifiPage(info: info, location: location, sampler: sampler) } else { missing }
+        case .bluetooth:
+            if let info = store.bluetooth { BluetoothPage(info: info) } else { missing }
+        case .sound:
+            if let info = store.sound { SoundPage(info: info) } else { missing }
+        case .network:
+            if let info = store.network {
+                NetworkPage(info: info, history: store.networkHistory, connection: store.connection)
+            } else { missing }
         case .battery:
             if let info = store.battery { BatteryPage(info: info, health: store.batteryHealth) } else { missing }
         case .processor:
@@ -18,7 +30,7 @@ struct ReadingPage: View {
     }
 
     private var missing: some View {
-        Text("macOS is not reporting this right now.").bodyText().foregroundStyle(.token(.dim))
+        Text(L("macOS is not reporting this right now.")).bodyText().foregroundStyle(.token(.dim))
     }
 }
 
@@ -34,7 +46,7 @@ private struct PageHeader: View {
             Text(number).hugeNumber()
             Spacer()
             VStack(alignment: .trailing, spacing: 1) {
-                Text(headline).bodyText(.semibold).foregroundStyle(.token(headlineTint))
+                Text(headline).bodyText(.semibold).foregroundStyle(headlineTint.textColor)
                 Text(detail).captionText()
             }
         }
@@ -51,19 +63,17 @@ private struct BatteryPage: View {
             PageHeader(number: Format.percent(info.percent), headline: info.headline, detail: info.detail)
             MeterBar(fraction: info.percent / 100, tint: info.percent <= 10 && info.power == .battery ? .red : .green)
             RowGroup {
-                Row("Low Power Mode", isFirst: true) {
-                    Text(ProcessInfo.processInfo.isLowPowerModeEnabled ? "On" : "Off").bodyText(.semibold)
+                Row(L("Low Power Mode"), isFirst: true) {
+                    Text(ProcessInfo.processInfo.isLowPowerModeEnabled ? L("On") : L("Off")).bodyText(.semibold)
                     // Only System Settings may change this.
-                    TextButton(title: "Change") {
-                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Battery-Settings.extension")!)
-                    }
-                    .accessibilityLabel("Change Low Power Mode in System Settings")
+                    TextButton(title: L("Change")) { SystemSettings.battery.open() }
+                    .accessibilityLabel(L("Change Low Power Mode in System Settings"))
                 }
-                ValueRow(title: "Maximum capacity", value: health?.maximumCapacity ?? "–")
+                ValueRow(title: L("Maximum capacity"), value: health?.maximumCapacity ?? "–")
                 if let cycles = info.cycles {
-                    ValueRow(title: "Cycle count", value: info.designCycles.map { "\(cycles) of \($0)" } ?? "\(cycles)")
+                    ValueRow(title: L("Cycle count"), value: info.designCycles.map { L("%@ of %@", "\(cycles)", "\($0)") } ?? "\(cycles)")
                 }
-                ValueRow(title: "Condition", value: health?.condition ?? "–")
+                ValueRow(title: L("Condition"), value: health?.condition.map { L($0) } ?? "–")
             }
         }
     }
@@ -73,23 +83,22 @@ private struct MemoryPage: View {
     let info: MemoryInfo
 
     private var parts: [(name: String, bytes: UInt64, tint: Token)] {
-        [("Apps", info.apps, .blue), ("Wired", info.wired, .plum), ("Compressed", info.compressed, .teal),
-         ("Cached", info.cached, .gold)]
+        [(L("Apps"), info.apps, .blue), (L("Wired"), info.wired, .plum), (L("Compressed"), info.compressed, .teal),
+         (L("Cached"), info.cached, .gold)]
     }
 
     private var pressure: (String, Token) {
         switch info.pressure {
-        case .low: ("Pressure is low", .green)
-        case .high: ("Pressure is high", .gold)
-        case .critical: ("Memory is running out", .red)
+        case .low: (L("Pressure is low"), .green)
+        case .high: (L("Pressure is high"), .gold)
+        case .critical: (L("Memory is running out"), .red)
         }
     }
 
     var body: some View {
         VStack(spacing: 10) {
             PageHeader(number: Format.percent(info.percent), headline: pressure.0, headlineTint: pressure.1,
-                       detail: String(format: "%.1f of %.0f GB used", Double(info.used) / 1_073_741_824,
-                                      Double(info.total) / 1_073_741_824))
+                       detail: L("%@ of %@", Format.memory(info.used), Format.memory(info.total, digits: 0)))
             GeometryReader { proxy in
                 HStack(spacing: 2) {
                     ForEach(parts, id: \.name) { part in
@@ -103,8 +112,8 @@ private struct MemoryPage: View {
             .clipShape(RoundedRectangle(cornerRadius: 6))
             .accessibilityHidden(true)
             RowGroup {
-                ForEach(parts + [("Swap", info.swap, .dim)], id: \.name) { part in
-                    Row(title: part.name, isFirst: part.name == "Apps") {
+                ForEach(parts + [(L("Swap"), info.swap, .dim)], id: \.name) { part in
+                    Row(title: part.name, isFirst: part.name == parts[0].name) {
                         RoundedRectangle(cornerRadius: 3).fill(.token(part.tint)).frame(width: 9, height: 9)
                             .accessibilityHidden(true)
                     } trailing: {
@@ -121,23 +130,23 @@ private struct ProcessorPage: View {
     let info: ProcessorInfo
     let history: [Double]
 
-    private var heat: (String, Token) {
+    private var tint: Token {
         switch info.heat {
-        case .cool: ("Running cool", .green)
-        case .warm: ("Getting warm", .gold)
-        case .hot: ("Running hot", .red)
+        case .cool: .green
+        case .warm: .gold
+        case .hot: .red
         }
     }
 
     var body: some View {
         VStack(spacing: 10) {
-            PageHeader(number: Format.percent(info.percent), headline: heat.0, headlineTint: heat.1, detail: "\(info.cores) cores")
+            PageHeader(number: Format.percent(info.percent), headline: info.heat.title, headlineTint: tint, detail: L("Cores: %@", "\(info.cores)"))
             Sparkline(values: history, tint: .plum)
             HStack(alignment: .top) {
-                ForEach(Array(zip(["Load, 1 min", "5 min", "15 min"], info.load)), id: \.0) { title, value in
-                    stat(title, String(format: "%.2f", value))
+                ForEach(Array(zip([L("Load, 1 min"), L("5 min"), L("15 min")], info.load)), id: \.0) { title, value in
+                    stat(title, Format.number(value, digits: 2))
                 }
-                stat("Uptime", Format.uptime(info.uptime))
+                stat(L("Uptime"), Format.uptime(info.uptime))
             }
         }
     }
@@ -159,9 +168,9 @@ private struct StoragePage: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack {
-                Text("\(Format.disk(main.free)) free").cardNumber()
+                Text(L("%@ free", Format.disk(main.free))).cardNumber()
                 Spacer()
-                Text("of \(Format.disk(main.total))").bodyText().foregroundStyle(.token(.dim))
+                Text(L("of %@", Format.disk(main.total))).bodyText().foregroundStyle(.token(.dim))
             }
             .accessibilityElement(children: .combine)
             MeterBar(fraction: main.usedPercent / 100, tint: .gold)
@@ -176,5 +185,179 @@ private struct StoragePage: View {
                 }
             }
         }
+    }
+}
+
+/// A wide quiet button at the end of a page, for what only System Settings may do.
+private struct SettingsLink: View {
+    let title: String
+    let page: SystemSettings
+
+    var body: some View {
+        Button { page.open() } label: {
+            Text(title).bodyText(.medium).frame(maxWidth: .infinity, minHeight: 32)
+        }
+        .buttonStyle(BrewButtonStyle())
+    }
+}
+
+private struct WifiPage: View {
+    let info: WifiInfo
+    let location: LocationAccess
+    let sampler: Sampler
+    @State private var nearby: [NearbyNetwork]?
+    @State private var problem = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(info.headline).cardNumber().lineLimit(1).minimumScaleFactor(0.6)
+                    if !info.detail.isEmpty { Text(info.detail).captionText() }
+                    if problem { Text(L("macOS did not allow this.")).captionText() }
+                }
+                Spacer()
+                LabelledSwitch(label: L("Wi-Fi"), isOn: Binding { info.isOn } set: { isOn in
+                    problem = (try? WifiInfo.setPower(isOn)) == nil
+                    sampler.readWifi()
+                })
+            }
+            if info.isOn {
+                if location.isAllowed { networks } else { askForNames }
+            }
+            SettingsLink(title: L("Wi-Fi settings"), page: .wifi)
+        }
+        .task(id: info.isOn && location.isAllowed) {
+            guard info.isOn, location.isAllowed else { return }
+            sampler.readWifi()
+            let found = await NearbyNetwork.scan()
+            if !Task.isCancelled { nearby = found }
+        }
+    }
+
+    @ViewBuilder private var networks: some View {
+        let others = (nearby ?? []).filter { $0.name != info.name }.prefix(6)
+        if nearby == nil {
+            Text(L("Looking for networks…")).bodyText().foregroundStyle(.token(.dim))
+        } else if !others.isEmpty {
+            RowGroup {
+                ForEach(Array(others)) { network in
+                    Row(title: network.name, isFirst: network == others.first) {
+                        LineIconView(icon: .wifi)
+                    } trailing: {
+                        Text(WifiInfo.strengthText(signal: network.signal)).bodyText().foregroundStyle(.token(.dim))
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+    }
+
+    private var askForNames: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(L("macOS shows network names only to apps with Location access. Your location stays on this Mac."))
+                .bodyText().fixedSize(horizontal: false, vertical: true)
+            TextButton(title: L("Show network names")) { location.request() }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .lifted(radius: 14)
+    }
+}
+
+private struct BluetoothPage: View {
+    let info: BluetoothInfo
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(!info.isOn ? L("Bluetooth is off") : info.devices.isEmpty ? L("No devices connected") : L("Connected"))
+                .cardNumber()
+            if !info.devices.isEmpty {
+                RowGroup {
+                    ForEach(info.devices) { device in
+                        Row(title: device.name, note: device.isLow ? L("Running low") : nil, isFirst: device == info.devices.first) {
+                            EmptyView()
+                        } trailing: {
+                            if let battery = device.battery {
+                                MeterBar(fraction: Double(battery) / 100, tint: device.isLow ? .red : .green).frame(width: 70)
+                                Text(Format.percent(Double(battery))).bodyText(.semibold).frame(minWidth: 36, alignment: .trailing)
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+            SettingsLink(title: L("Bluetooth settings"), page: .bluetooth)
+        }
+    }
+}
+
+private struct SoundPage: View {
+    let info: SoundInfo
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(info.valueText).hugeNumber()
+                Spacer()
+                if info.isMicrophoneInUse {
+                    HStack(spacing: 6) {
+                        LineIconView(icon: .microphone)
+                        Text(L("Microphone in use")).bodyText(.semibold)
+                    }
+                    .foregroundStyle(Token.gold.textColor)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            VolumeSlider(sound: info)
+            RowGroup {
+                picker(L("Play through"), info.outputs, info.output, isFirst: true, SoundSystem.setOutput)
+                picker(L("Listen with"), info.inputs, info.input, isFirst: false, SoundSystem.setInput)
+            }
+        }
+    }
+
+    private func picker(_ title: String, _ devices: [AudioDevice], _ current: AudioDevice?, isFirst: Bool,
+                        _ choose: @escaping (UInt32) -> Void) -> some View {
+        Row(title, isFirst: isFirst) {
+            if devices.isEmpty {
+                Text(L("None")).bodyText().foregroundStyle(.token(.dim))
+            } else {
+                Picker(title, selection: Binding { current?.id ?? 0 } set: { choose($0) }) {
+                    ForEach(devices) { Text($0.name).tag($0.id) }
+                }
+                .labelsHidden().frame(maxWidth: 200, alignment: .trailing)
+            }
+        }
+    }
+}
+
+private struct NetworkPage: View {
+    let info: NetworkInfo
+    let history: [Double]
+    let connection: Connection?
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack(alignment: .top) {
+                speed(L("Download"), info.down)
+                speed(L("Upload"), info.up)
+            }
+            Sparkline(values: history, tint: .teal, floor: 100_000)
+            RowGroup {
+                ValueRow(title: L("Connection"), value: connection?.title ?? "–", isFirst: true)
+                ValueRow(title: L("Address"), value: connection?.address ?? "–")
+            }
+            SettingsLink(title: L("Network settings"), page: .network)
+        }
+    }
+
+    private func speed(_ title: String, _ value: Double) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(title).captionText()
+            Text(Format.rate(value)).cardNumber()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }

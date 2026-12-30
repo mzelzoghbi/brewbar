@@ -67,7 +67,7 @@ struct IconButton: View {
 
     var body: some View {
         Button(action: action) {
-            LineIconView(icon: icon).frame(width: 32, height: 32)
+            LineIconView(icon: icon).pointsBack(icon == .back).frame(width: 32, height: 32)
         }
         .buttonStyle(BrewButtonStyle(kind: .plain))
         .accessibilityLabel(label)
@@ -218,9 +218,70 @@ struct LabelledSwitch: View {
     }
 }
 
+/// A thin track with a white thumb. Follows the reading direction, like the system's.
+struct BrewSlider: View {
+    let label: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    var step: Double?
+    let spoken: String
+    @Environment(\.layoutDirection) private var direction
+    @FocusState private var isFocused: Bool
+    private static let thumb: CGFloat = 18
+
+    private var fraction: Double {
+        min(max((value - range.lowerBound) / (range.upperBound - range.lowerBound), 0), 1)
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let travel = proxy.size.width - Self.thumb
+            ZStack(alignment: .leading) {
+                Capsule().fill(.token(.fillStrong)).frame(height: 5)
+                Capsule().fill(.token(.blue)).frame(width: Self.thumb / 2 + travel * fraction, height: 5)
+                Circle().fill(.white).shadow(color: .black.opacity(0.35), radius: 1.5, y: 1)
+                    .frame(width: Self.thumb, height: Self.thumb).offset(x: travel * fraction)
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            // Global positions and the start edge, so the same sum works in both directions.
+            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                let x = direction == .rightToLeft ? proxy.size.width - drag.location.x : drag.location.x
+                set(range.lowerBound + (x - Self.thumb / 2) / travel * (range.upperBound - range.lowerBound))
+            })
+        }
+        .frame(height: 24)
+        .focusable().focused($isFocused).focusEffectDisabled().focusRing(isFocused, radius: 8)
+        .onMoveCommand { move in
+            switch move {
+            case .up: nudge(1)
+            case .down: nudge(-1)
+            case .right: nudge(direction == .rightToLeft ? -1 : 1)
+            case .left: nudge(direction == .rightToLeft ? 1 : -1)
+            default: break
+            }
+        }
+        .accessibilityElement()
+        .accessibilityLabel(label)
+        .accessibilityValue(spoken)
+        .accessibilityAdjustableAction { nudge($0 == .increment ? 1 : -1) }
+    }
+
+    private func nudge(_ direction: Double) {
+        set(value + direction * (step ?? (range.upperBound - range.lowerBound) / 16))
+    }
+
+    private func set(_ new: Double) {
+        let stepped = step.map { (new / $0).rounded() * $0 } ?? new
+        value = min(max(stepped, range.lowerBound), range.upperBound)
+    }
+}
+
 struct Sparkline: View {
     let values: [Double]
     let tint: Token
+    /// The scale never zooms in further than this, so a quiet line stays low.
+    var floor = 10.0
 
     var body: some View {
         GeometryReader { proxy in
@@ -246,7 +307,7 @@ struct Sparkline: View {
 
     private func path(in size: CGSize) -> Path {
         Path { path in
-            let top = max(values.max() ?? 0, 10) * 1.15
+            let top = max(values.max() ?? 0, floor) * 1.15
             for (index, value) in values.enumerated() {
                 let point = CGPoint(x: x(index, size.width), y: size.height - 2 - value / top * (size.height - 8))
                 if index == 0 { path.move(to: point) } else { path.addLine(to: point) }

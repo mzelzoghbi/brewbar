@@ -5,6 +5,8 @@ import Testing
 
 @MainActor
 struct ReadingTests {
+    init() { Language.current = .english }
+
     private func source(_ extra: [String: Any]) -> [String: Any] {
         [kIOPSTypeKey: kIOPSInternalBatteryType, kIOPSCurrentCapacityKey: 82, kIOPSMaxCapacityKey: 100]
             .merging(extra) { $1 }
