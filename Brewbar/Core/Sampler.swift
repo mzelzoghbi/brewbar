@@ -12,6 +12,10 @@ final class Sampler {
     var onMoment: (Moment) -> Void = { _ in }
 
     private let store: ReadingStore
+    private let settings: SettingsStore
+    private let alerts = PrayerAlerts()
+    private var disk = DiskSampler()
+    private var lastSlow = Date.distantPast
     private var processor = ProcessorSampler()
     private var network = NetworkSampler()
     private var timer: Timer?
@@ -35,11 +39,13 @@ final class Sampler {
         }
     }
 
-    init(store: ReadingStore) {
+    init(store: ReadingStore, settings: SettingsStore) {
         self.store = store
+        self.settings = settings
     }
 
     func start() {
+        trackPrayer()
         sample(everything: true)
         readSound()
         sound.start()
@@ -69,7 +75,20 @@ final class Sampler {
         pathMonitor = monitor
     }
 
+    /// Follows the city, the adjustments and the language.
+    private func trackPrayer() {
+        withObservationTracking {
+            _ = (settings.choices.prayer, settings.choices.language)
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.trackPrayer()
+                self?.readPrayer()
+            }
+        }
+    }
+
     func stop() {
+        store.caffeine.stop()
         timer?.invalidate()
         sound.stop()
         accessories.stop()
@@ -127,6 +146,10 @@ final class Sampler {
         if let info = processor.read() { store.addProcessor(info) }
         if let info = network.read() { store.addNetwork(info) }
         store.memory = MemoryInfo.read()
+        if isActive { store.disk = disk.read() }
+        store.claude.refresh(everything: everything || Date().timeIntervalSince(lastSlow) > 60)
+        if everything || Date().timeIntervalSince(lastSlow) > 60 { lastSlow = Date() }
+        readMinute()
         readWifi()
         // Battery changes arrive by themselves. Watts do not, so refresh them while someone is looking.
         if everything || isActive { readBattery() }
@@ -137,6 +160,20 @@ final class Sampler {
         // Device batteries drain slowly. Connecting and disconnecting is noticed right away.
         if everything || Date().timeIntervalSince(lastBluetooth) > (isActive ? 10 : 300) { readBluetooth() }
         lookForMoments()
+    }
+
+    /// Prayer times fall on whole minutes, so once a minute is exact.
+    private func readMinute() {
+        let minute = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 / 60).rounded(.down) * 60)
+        guard minute != store.minute else { return }
+        store.minute = minute
+        readPrayer()
+    }
+
+    func readPrayer() {
+        let choices = settings.choices.prayer
+        store.prayer = PrayerInfo(choices: choices, now: store.minute)
+        alerts.schedule(choices)
     }
 
     private func readBattery() {
@@ -175,7 +212,7 @@ final class Sampler {
     }
 
     private func lookForMoments() {
-        let facts = store.facts
+        let facts = store.facts(claudeLimit: settings.choices.claudeLimit)
         facts.moments(since: lastFacts).forEach(onMoment)
         lastFacts = facts
     }

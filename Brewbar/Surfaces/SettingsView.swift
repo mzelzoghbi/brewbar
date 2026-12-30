@@ -2,7 +2,7 @@ import ServiceManagement
 import SwiftUI
 
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case icon, readings, moments, general
+    case icon, readings, profiles, moments, capture, prayer, claude, general
     var id: Self { self }
 
     var title: String {
@@ -10,6 +10,10 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .icon: L("Icon")
         case .readings: L("Readings")
         case .moments: L("Moments")
+        case .profiles: L("Profiles")
+        case .capture: L("Capture")
+        case .prayer: L("Prayer")
+        case .claude: "Claude"
         case .general: L("General")
         }
     }
@@ -19,21 +23,32 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .icon: .window
         case .readings: .up
         case .moments: .bell
+        case .profiles: .profile
+        case .capture: .area
+        case .prayer: .prayer
+        case .claude: .claude
         case .general: .settings
         }
     }
 }
 
+@MainActor @Observable
+final class SettingsModel {
+    var tab: SettingsTab
+    init(tab: SettingsTab = .icon) { self.tab = tab }
+}
+
 struct SettingsView: View {
     let store: ReadingStore
     let settings: SettingsStore
-    @State var tab = SettingsTab.icon
+    let model: SettingsModel
 
     var body: some View {
+        let tab = model.tab
         HStack(spacing: 0) {
             VStack(spacing: 2) {
                 ForEach(SettingsTab.allCases) { item in
-                    Button { tab = item } label: {
+                    Button { model.tab = item } label: {
                         HStack(spacing: 8) {
                             LineIconView(icon: item.symbol)
                             Text(item.title).bodyText()
@@ -56,6 +71,10 @@ struct SettingsView: View {
                     case .icon: IconSettings(store: store, settings: settings)
                     case .readings: ReadingSettings(store: store, settings: settings)
                     case .moments: MomentSettings(settings: settings)
+                    case .profiles: ProfileSettings(store: store, settings: settings)
+                    case .capture: CaptureSettings(settings: settings)
+                    case .prayer: PrayerSettings(settings: settings)
+                    case .claude: ClaudeSettings(status: store.claude, settings: settings)
                     case .general: GeneralSettings(settings: settings)
                     }
                 }
@@ -77,9 +96,7 @@ private struct IconSettings: View {
         let slots = store.slots(for: settings.icon)
         let readings = slots.map(store.reading)
         VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 8) {
-                ForEach(IconShape.allCases, id: \.self) { shape in shapeButton(shape, readings: readings) }
-            }
+            ShapePicker(settings: settings, readings: readings)
 
             HStack(spacing: 26) {
                 GlyphView(style: settings.icon, readings: readings, size: 116)
@@ -144,29 +161,8 @@ private struct IconSettings: View {
         Binding { current[slot] } set: {
             var slots = current
             slots[slot] = $0
-            settings.icon.slots = slots
+            settings.setSlots(slots)
         }
-    }
-
-    private func shapeButton(_ shape: IconShape, readings: [Reading]) -> some View {
-        var preview = settings.icon
-        preview.shape = shape
-        let isSelected = settings.icon.shape == shape
-        return Button { settings.icon.shape = shape } label: {
-            VStack(spacing: 7) {
-                GlyphView(style: preview, readings: readings, size: 38)
-                Text(shape.title).bodyText(.medium)
-            }
-            .padding(.top, 12).padding(.bottom, 9)
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(BrewButtonStyle(radius: 13))
-        .overlay {
-            if isSelected {
-                RoundedRectangle(cornerRadius: 17, style: .continuous).strokeBorder(.token(.ink), lineWidth: 2).padding(-4)
-            }
-        }
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private func paletteButton(_ palette: IconPalette) -> some View {
@@ -194,6 +190,39 @@ private struct IconSettings: View {
             .init(color: .token(.blue), location: 0.66), .init(color: .token(.blue), location: 1),
         ]
         return AnyShapeStyle(AngularGradient(stops: thirds, center: .center, angle: .degrees(-90)))
+    }
+}
+
+/// The five shapes, drawn with the live readings.
+struct ShapePicker: View {
+    @Bindable var settings: SettingsStore
+    let readings: [Reading]
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(IconShape.allCases, id: \.self) { shape in shapeButton(shape, readings: readings) }
+        }
+    }
+
+    private func shapeButton(_ shape: IconShape, readings: [Reading]) -> some View {
+        var preview = settings.icon
+        preview.shape = shape
+        let isSelected = settings.icon.shape == shape
+        return Button { settings.icon.shape = shape } label: {
+            VStack(spacing: 7) {
+                GlyphView(style: preview, readings: readings, size: 38)
+                Text(shape.title).bodyText(.medium)
+            }
+            .padding(.top, 12).padding(.bottom, 9)
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(BrewButtonStyle(radius: 13))
+        .overlay {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 17, style: .continuous).strokeBorder(.token(.ink), lineWidth: 2).padding(-4)
+            }
+        }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -262,8 +291,8 @@ private struct MomentSettings: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(L("The icon speaks up for three seconds, then folds away.")).bodyText().foregroundStyle(.token(.dim))
             RowGroup {
-                ForEach(Moment.Kind.allCases, id: \.self) { kind in
-                    Row(kind.title, isFirst: kind == Moment.Kind.allCases.first) {
+                ForEach(Moment.Kind.choosable, id: \.self) { kind in
+                    Row(kind.title, isFirst: kind == Moment.Kind.choosable.first) {
                         LabelledSwitch(label: kind.title, isOn: Binding { !settings.choices.silenced.contains(kind) } set: { isOn in
                             if isOn { settings.choices.silenced.remove(kind) } else { settings.choices.silenced.insert(kind) }
                         })
@@ -276,9 +305,6 @@ private struct MomentSettings: View {
 
 private struct GeneralSettings: View {
     @Bindable var settings: SettingsStore
-    // The system is the only record of this, so ask it instead of keeping our own flag.
-    @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
-    @State private var problem: String?
 
     var body: some View {
         VStack(spacing: 16) {
@@ -295,18 +321,29 @@ private struct GeneralSettings: View {
             }
             system
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            opensAtLogin = SMAppService.mainApp.status == .enabled
-        }
     }
 
     private var system: some View {
         RowGroup {
-            Row(L("Open at login"), note: problem, isFirst: true) {
-                LabelledSwitch(label: L("Open at login"), isOn: Binding { opensAtLogin } set: { setOpensAtLogin($0) })
-            }
+            LoginRow(isFirst: true)
             ValueRow(title: L("Version"), value: "\(AppInfo.version) (\(AppInfo.build))")
             Row(L("Quit Brewbar")) { TextButton(title: L("Quit")) { NSApp.terminate(nil) } }
+        }
+    }
+}
+
+/// Opens Brewbar when the user logs in. The system is the only record of this, so ask it instead of keeping our own flag.
+struct LoginRow: View {
+    let isFirst: Bool
+    @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var problem: String?
+
+    var body: some View {
+        Row(L("Open at login"), note: problem, isFirst: isFirst) {
+            LabelledSwitch(label: L("Open at login"), isOn: Binding { opensAtLogin } set: { setOpensAtLogin($0) })
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            opensAtLogin = SMAppService.mainApp.status == .enabled
         }
     }
 

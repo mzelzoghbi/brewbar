@@ -16,11 +16,22 @@ final class ReadingStore {
     var memory: MemoryInfo?
     var processor: ProcessorInfo?
     var volumes: [VolumeInfo] = []
+    var disk: DiskActivity?
+    var prayer: PrayerInfo?
+    let claude: ClaudeStatus
+    let caffeine = Caffeine()
+    let speedTester = SpeedTester()
+    /// Rounded to the minute. Things that count down read this, so they move without their own timers.
+    var minute = Date()
     /// Whether this Mac has a battery. Nil until the first check.
     var hasBattery: Bool?
 
     private(set) var processorHistory: [Double] = []
     private(set) var networkHistory: [Double] = []
+
+    init(claude: ClaudeStatus = ClaudeStatus()) {
+        self.claude = claude
+    }
 
     func addProcessor(_ info: ProcessorInfo) {
         processor = info
@@ -39,7 +50,14 @@ final class ReadingStore {
 
     /// Readings that exist on this Mac, in home panel order.
     var available: [ReadingID] {
-        ReadingID.allCases.filter { ($0 != .battery || hasBattery != false) && ($0 != .wifi || hasWifi != false) }
+        ReadingID.allCases.filter {
+            switch $0 {
+            case .battery: hasBattery != false
+            case .wifi: hasWifi != false
+            case .claude: claude.isInstalled
+            default: true
+            }
+        }
     }
 
     func reading(_ id: ReadingID) -> Reading {
@@ -47,6 +65,17 @@ final class ReadingStore {
         case .battery:
             guard let battery else { break }
             return Reading(id: id, percent: battery.percent, valueText: Format.percent(battery.percent), note: battery.headline)
+        case .claude:
+            guard claude.isConnected else { return Reading(id: id, percent: nil, valueText: L("Connect"), note: L("Not connected")) }
+            guard let usage = claude.usage else { return Reading(id: id, percent: nil, valueText: "–", note: L("Waiting for Claude Code")) }
+            guard let window = usage.session ?? usage.week, let percent = ClaudeUsage.percent(window, now: minute) else { break }
+            return Reading(id: id, percent: percent, valueText: Format.percent(percent), note: usage.headline(window, now: minute))
+        case .prayer:
+            guard let prayer else { break }
+            return Reading(id: id, percent: prayer.percent, valueText: "\(prayer.next.title) \(prayer.remaining)",
+                           note: "\(prayer.clock(prayer.nextTime)) · \(prayer.city.title)")
+        case .awake:
+            return Reading(id: id, percent: caffeine.isOn ? 100 : 0, valueText: caffeine.valueText(now: minute))
         case .wifi:
             guard let wifi else { break }
             let note = wifi.isOn ? wifi.headline : ""
@@ -84,13 +113,15 @@ final class ReadingStore {
     func slots(for style: IconStyle) -> [ReadingID] {
         let defaults: [ReadingID] = hasBattery == false
             ? [.memory, .storage, .processor]
-            : [.battery, .processor, .memory]
+            : [.battery, claude.isConnected ? .claude : .processor, .memory]
         guard let chosen = style.slots, chosen.count == 3 else { return defaults }
         return zip(chosen, defaults).map { available.contains($0) ? $0 : $1 }
     }
 
-    var facts: MomentFacts {
-        MomentFacts(battery: battery, devices: bluetooth?.devices, isOnline: connection?.isOnline, sound: sound,
+    func facts(claudeLimit: Double) -> MomentFacts {
+        let claudePercent = ClaudeUsage.percent(claude.usage?.session, now: minute)
+        return MomentFacts(prayer: prayer?.cue, claude: claudePercent.map { .init(percent: $0, isNearLimit: $0 >= claudeLimit) },
+                    battery: battery, devices: bluetooth?.devices, isOnline: connection?.isOnline, sound: sound,
                     isHot: processor.map { $0.heat == .hot }, isStorageFull: volumes.first.map { $0.usedPercent >= 95 })
     }
 }

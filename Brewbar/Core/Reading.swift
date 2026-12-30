@@ -2,13 +2,16 @@ import Foundation
 
 /// Everything Brewbar can measure. The order here is the order on the home panel.
 enum ReadingID: String, CaseIterable, Codable, Identifiable, Sendable {
-    case battery, wifi, bluetooth, sound, network, memory, processor, storage
+    case battery, claude, prayer, wifi, bluetooth, sound, network, memory, processor, storage, awake
 
     var id: Self { self }
 
     var title: String {
         switch self {
         case .battery: L("Battery")
+        case .claude: "Claude"
+        case .prayer: L("Prayer")
+        case .awake: L("Caffeine")
         case .wifi: L("Wi-Fi")
         case .bluetooth: L("Bluetooth")
         case .sound: L("Sound")
@@ -24,14 +27,18 @@ enum ReadingID: String, CaseIterable, Codable, Identifiable, Sendable {
         case .battery: .green
         case .wifi, .bluetooth, .memory: .blue
         case .sound, .processor: .plum
-        case .network: .teal
-        case .storage: .gold
+        case .network, .prayer: .teal
+        case .storage, .awake: .gold
+        case .claude: .coral
         }
     }
 
     var icon: LineIcon {
         switch self {
         case .battery: .battery
+        case .claude: .claude
+        case .prayer: .prayer
+        case .awake: .awake
         case .wifi: .wifi
         case .bluetooth: .bluetooth
         case .sound: .sound
@@ -43,7 +50,7 @@ enum ReadingID: String, CaseIterable, Codable, Identifiable, Sendable {
     }
 
     /// True when a high value is bad news. Buddy's mood depends on it.
-    var isHighBad: Bool { [.network, .memory, .processor, .storage].contains(self) }
+    var isHighBad: Bool { [.claude, .network, .memory, .processor, .storage].contains(self) }
 }
 
 /// One measured value, ready to show. `percent` is nil when it could not be measured.

@@ -111,6 +111,48 @@ struct Choices: Codable, Equatable, Sendable {
     /// What the icon unfolds into, left to right.
     var unfold: [ReadingID] = [.network, .sound, .wifi, .battery]
     var silenced: Set<Moment.Kind> = []
+    var prayer = PrayerChoices()
+    /// Percent of a Claude session at which the icon speaks up.
+    var claudeLimit = 80.0
+    /// An action without an entry has no shortcut.
+    var shortcuts = Dictionary(uniqueKeysWithValues: ShortcutAction.allCases.map { ($0, $0.standard) })
+    var findsPrivateDetails = true
+    var profiles = [Profile(name: "Work"), Profile(name: "Travel", slots: [.battery, .wifi, .prayer]),
+                    Profile(name: "Focus", slots: [.claude, .prayer, .awake])]
+    /// The one in use. Nil or unknown means the first.
+    var profile: UUID?
+    var hasSeenWelcome = false
+}
+
+/// Which readings the icon shows. Nil follows the defaults.
+struct Profile: Codable, Equatable, Identifiable, Sendable {
+    var id = UUID()
+    var name: String
+    var slots: [ReadingID]?
+
+    /// The three we start with are translated until the user renames them.
+    var title: String { L(name) }
+}
+
+extension Choices {
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        self.init()
+        func read<Value: Decodable>(_ key: CodingKeys, _ fallback: Value) -> Value {
+            (try? box.decode(Value.self, forKey: key)) ?? fallback
+        }
+        usesGlass = read(.usesGlass, usesGlass)
+        language = read(.language, language)
+        unfold = read(.unfold, unfold)
+        silenced = read(.silenced, silenced)
+        prayer = read(.prayer, prayer)
+        claudeLimit = read(.claudeLimit, claudeLimit)
+        shortcuts = read(.shortcuts, shortcuts)
+        findsPrivateDetails = read(.findsPrivateDetails, findsPrivateDetails)
+        profiles = read(.profiles, profiles)
+        profile = read(.profile, profile)
+        hasSeenWelcome = read(.hasSeenWelcome, hasSeenWelcome)
+    }
 }
 
 @MainActor @Observable
@@ -127,6 +169,9 @@ final class SettingsStore {
         }
     }
 
+    /// True while a new shortcut is being typed.
+    var isRecordingShortcut = false
+
     var language: Language { choices.language ?? .system }
 
     private static let iconKey = "iconStyle"
@@ -140,7 +185,40 @@ final class SettingsStore {
         self.defaults = defaults
         icon = load(Self.iconKey) ?? IconStyle()
         choices = load(Self.choicesKey) ?? Choices()
+        if choices.profiles.isEmpty { choices.profiles = Choices().profiles }
+        // From before profiles: what the icon shows belongs to the first one.
+        if choices.profile == nil { choices.profiles[0].slots = icon.slots }
         Language.current = language
+    }
+
+    // MARK: Profiles
+
+    var profile: Profile { choices.profiles.first { $0.id == choices.profile } ?? choices.profiles[0] }
+
+    func use(_ profile: Profile) {
+        choices.profile = profile.id
+        icon.slots = profile.slots
+    }
+
+    /// The profile in use remembers what the icon shows.
+    func setSlots(_ slots: [ReadingID]) {
+        icon.slots = slots
+        if let index = choices.profiles.firstIndex(where: { $0.id == profile.id }) { choices.profiles[index].slots = slots }
+    }
+
+    func addProfile() {
+        let name = L("New profile"), taken = Set(choices.profiles.map(\.name))
+        let free = taken.contains(name) ? (2...).lazy.map { "\(name) \($0)" }.first { !taken.contains($0) }! : name
+        let added = Profile(name: free, slots: icon.slots)
+        choices.profiles.append(added)
+        choices.profile = added.id
+    }
+
+    func remove(_ profile: Profile) {
+        guard choices.profiles.count > 1 else { return }
+        let wasInUse = profile.id == self.profile.id
+        choices.profiles.removeAll { $0.id == profile.id }
+        if wasInUse { use(choices.profiles[0]) }
     }
 
     private func save(_ value: some Encodable, _ key: String) {

@@ -7,6 +7,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     private let store: ReadingStore
     private let settings: SettingsStore
+    private let model = SettingsModel()
     private var window: NSWindow?
 
     init(store: ReadingStore, settings: SettingsStore) {
@@ -14,7 +15,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         self.settings = settings
     }
 
-    func show() {
+    func show(_ tab: SettingsTab? = nil) {
+        if let tab { model.tab = tab }
         let window = window ?? makeWindow()
         self.window = window
         window.title = L("Settings")
@@ -30,7 +32,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         window.titlebarAppearsTransparent = true
         window.backgroundColor = Token.solid.nsColor
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: SettingsView(store: store, settings: settings))
+        window.contentView = NSHostingView(rootView: SettingsView(store: store, settings: settings, model: model))
         window.setContentSize(NSSize(width: 780, height: 560))
         window.delegate = self
         window.center()

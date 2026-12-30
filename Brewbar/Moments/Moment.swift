@@ -3,10 +3,20 @@ import Foundation
 /// Something worth three seconds in the menu bar.
 struct Moment: Equatable, Sendable {
     enum Kind: String, CaseIterable, Codable, Sendable {
-        case power, battery, microphone, accessory, heat, connection, volume, storage
+        case prayer, claude, power, battery, microphone, accessory, heat, connection, volume, storage
+        /// Brewbar's own messages while capturing. Always shown.
+        case capture
+
+        /// The ones people can turn off.
+        static let choosable = allCases.filter { $0 != .capture }
+
+        /// Follows what the user does, so a new one replaces the last at once.
+        var isImmediate: Bool { self == .volume || self == .capture }
 
         var title: String {
             switch self {
+            case .prayer: L("Prayer time is near")
+            case .claude: L("Claude session almost used")
             case .power: L("Power connected")
             case .battery: L("Battery at 20% and 10%")
             case .microphone: L("Microphone in use")
@@ -15,6 +25,7 @@ struct Moment: Equatable, Sendable {
             case .connection: L("Network drops or returns")
             case .volume: L("Volume changes")
             case .storage: L("Storage nearly full")
+            case .capture: L("Capture")
             }
         }
     }
@@ -27,6 +38,13 @@ struct Moment: Equatable, Sendable {
 
 /// The few facts moments depend on. Nil means not known yet, and never causes a moment.
 struct MomentFacts: Equatable, Sendable {
+    struct Claude: Equatable, Sendable {
+        var percent: Double
+        var isNearLimit: Bool
+    }
+
+    var prayer: PrayerInfo.Cue?
+    var claude: Claude?
     var battery: BatteryInfo?
     var devices: [BluetoothInfo.Device]?
     var isOnline: Bool?
@@ -37,6 +55,12 @@ struct MomentFacts: Equatable, Sendable {
     /// What is worth saying about the step from `old` to these facts.
     func moments(since old: MomentFacts) -> [Moment] {
         var result: [Moment] = []
+        if let prayer, prayer.prayer != old.prayer?.prayer || prayer.isNow != old.prayer?.isNow {
+            result.append(Moment(kind: .prayer, icon: .prayer, tint: .teal, text: prayer.text))
+        }
+        if let claude, claude.isNearLimit, old.claude?.isNearLimit == false {
+            result.append(Moment(kind: .claude, icon: .claude, tint: .coral, text: L("Claude %@ used", Format.percent(claude.percent))))
+        }
         if let before = old.battery, let now = battery {
             let percent = Format.percent(now.percent)
             if before.power == .battery, now.power != .battery {
@@ -90,11 +114,11 @@ struct MomentQueue {
 
     /// Returns true when what is on screen changed, so its time starts again.
     mutating func add(_ moment: Moment, at now: Date = Date()) -> Bool {
-        if moment.kind == .volume, current?.kind == .volume {
+        if moment.kind.isImmediate, current?.kind == moment.kind || moment.kind == .capture {
             current = moment
             return true
         }
-        if moment.kind != .volume, let last = lastShown[moment.kind], now.timeIntervalSince(last) < Self.quiet { return false }
+        if !moment.kind.isImmediate, let last = lastShown[moment.kind], now.timeIntervalSince(last) < Self.quiet { return false }
         lastShown[moment.kind] = now
         guard current == nil else {
             waiting.append(moment)

@@ -36,6 +36,31 @@ enum Format {
     static func watts(_ value: Double) -> String { unit(number(value, digits: 1), "W") }
     static func megabits(_ value: Double) -> String { unit(number(value, digits: 0), "Mbps") }
 
+    /// "5:18 AM" or "05:18", as the Mac's own clock is set.
+    static func time(_ date: Date, in zone: TimeZone = .current) -> String {
+        let usesHalfDays = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current)?.contains("a") ?? false
+        let formatter = DateFormatter()
+        formatter.locale = Language.current.locale
+        formatter.timeZone = zone
+        formatter.setLocalizedDateFormatFromTemplate(usesHalfDays ? "hmma" : "HHmm")
+        return formatter.string(from: date)
+    }
+
+    /// "Friday 9:00 AM"
+    static func weekdayTime(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Language.current.locale
+        formatter.setLocalizedDateFormatFromTemplate("EEEE")
+        return "\(formatter.string(from: date)) \(time(date))"
+    }
+
+    /// "9.4M", "820K"
+    static func tokens(_ count: Double) -> String {
+        count >= 999_500 ? number(count / 1e6, digits: 1) + "M" : number(count / 1000, digits: 0) + "K"
+    }
+
+    static func milliseconds(_ value: Double) -> String { unit(number(value, digits: 0), "ms") }
+
     /// "5h 12m", "40m"
     static func duration(minutes: Int) -> String { time(TimeInterval(minutes * 60), units: [.hour, .minute]) }
 

@@ -14,7 +14,8 @@ struct PanelView: View {
     let model: PanelModel
     let location: LocationAccess
     let sampler: Sampler
-    var openSettings: () -> Void = {}
+    var openSettings: (SettingsTab?) -> Void = { _ in }
+    var capture: (CaptureMode) -> Void = { _ in }
     var onResize: (CGSize) -> Void = { _ in }
 
     var body: some View {
@@ -25,10 +26,10 @@ struct PanelView: View {
                         IconButton(icon: .back, label: L("Back")) { model.page = nil }
                         Text(page.title).titleText().accessibilityAddTraits(.isHeader)
                     }
-                    ReadingPage(id: page, store: store, location: location, sampler: sampler)
+                    ReadingPage(id: page, store: store, settings: settings, location: location, sampler: sampler, openSettings: openSettings)
                 }
             } else {
-                HomeView(store: store, open: { model.page = $0 }, openSettings: openSettings)
+                HomeView(store: store, settings: settings, open: { model.page = $0 }, openSettings: openSettings, capture: capture)
             }
         }
         .spoken(in: settings.language)
@@ -52,24 +53,59 @@ extension View {
 /// One row for each reading. Sound also has its slider here.
 struct HomeView: View {
     let store: ReadingStore
+    let settings: SettingsStore
     let open: (ReadingID) -> Void
-    let openSettings: () -> Void
+    let openSettings: (SettingsTab?) -> Void
+    let capture: (CaptureMode) -> Void
 
     var body: some View {
         VStack(spacing: 8) {
             VStack(spacing: 0) {
-                ForEach(store.available) { id in
+                ForEach(store.available.filter { $0 != .awake }) { id in
                     row(store.reading(id))
                     if id == .sound, let sound = store.sound {
                         VolumeSlider(sound: sound).padding(.leading, 50).padding(.trailing, 8).padding(.bottom, 6)
                     }
                 }
             }
-            HStack {
-                Text("Brewbar \(AppInfo.version)").captionText().padding(.leading, 4)
-                Spacer()
-                IconButton(icon: .settings, label: L("Settings"), action: openSettings)
+            HStack(spacing: 6) {
+                ForEach(CaptureMode.allCases, id: \.self) { mode in
+                    Button { capture(mode) } label: {
+                        HStack(spacing: 6) {
+                            LineIconView(icon: mode.icon)
+                            Text(mode.title).bodyText(.medium).lineLimit(1).minimumScaleFactor(0.8)
+                        }
+                        .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 32)
+                    }
+                    .buttonStyle(BrewButtonStyle(kind: mode == .area ? .selected : .filled))
+                    .accessibilityLabel(mode.actionTitle).help(mode.actionTitle)
+                }
             }
+            footer
+        }
+    }
+
+    private var footer: some View {
+        HStack(spacing: 2) {
+            Picker(L("Profile"), selection: Binding { settings.profile.id } set: { id in
+                settings.choices.profiles.first { $0.id == id }.map(settings.use)
+            }) {
+                ForEach(settings.choices.profiles) { Text($0.title).tag($0.id) }
+            }
+            .fixedSize().padding(.leading, 4)
+            Spacer()
+            let awake = store.reading(.awake)
+            Button { open(.awake) } label: {
+                HStack(spacing: 6) {
+                    LineIconView(icon: .awake)
+                    Text(awake.valueText).bodyText(.medium)
+                }
+                .foregroundStyle(store.caffeine.isOn ? Token.gold.textColor : .token(.ink))
+                .padding(.horizontal, 10).frame(minHeight: 32)
+            }
+            .buttonStyle(BrewButtonStyle(kind: .plain))
+            .accessibilityLabel(awake.spokenText).help(ReadingID.awake.title)
+            IconButton(icon: .settings, label: L("Settings")) { openSettings(nil) }
         }
     }
 

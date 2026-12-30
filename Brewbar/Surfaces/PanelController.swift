@@ -27,7 +27,7 @@ final class PanelController: NSObject {
     /// The whole menu bar item. A click there is handled by the item, not as a click outside.
     var iconFrame: () -> NSRect = { .zero }
 
-    init(store: ReadingStore, settings: SettingsStore, location: LocationAccess, sampler: Sampler, openSettings: @escaping () -> Void) {
+    init(store: ReadingStore, settings: SettingsStore, location: LocationAccess, sampler: Sampler, openSettings: @escaping (SettingsTab?) -> Void, capture: @escaping (CaptureMode) -> Void) {
         backdrop = GlassBackdrop(radius: Self.radius, settings: settings)
         window = Window(contentRect: NSRect(x: 0, y: 0, width: PanelView.width, height: 300),
                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -43,9 +43,12 @@ final class PanelController: NSObject {
         window.setAccessibilityLabel("Brewbar")
         window.onEscape = { [weak self] in self?.goBack() }
 
-        let view = PanelView(store: store, settings: settings, model: model, location: location, sampler: sampler, openSettings: { [weak self] in
+        let view = PanelView(store: store, settings: settings, model: model, location: location, sampler: sampler, openSettings: { [weak self] tab in
             self?.close()
-            openSettings()
+            openSettings(tab)
+        }, capture: { [weak self] mode in
+            self?.close()
+            capture(mode)
         }, onResize: { [weak self] in self?.fit(height: $0.height) })
         let host = NSHostingView(rootView: view)
         host.sizingOptions = []

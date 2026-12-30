@@ -70,6 +70,18 @@ struct ModuleTests {
         #expect(new.moments(since: old).first?.kind != .battery)
     }
 
+    @Test func prayerAndClaudeSpeakOnce() {
+        let soon = PrayerInfo.Cue(prayer: .asr, isNow: false, text: "Asr in 10m"), now = PrayerInfo.Cue(prayer: .asr, isNow: true, text: "Asr · 2:57 PM")
+        #expect(MomentFacts(prayer: soon).moments(since: MomentFacts()).map(\.text) == ["Asr in 10m"])
+        var later = soon
+        later.text = "Asr in 9m"
+        #expect(MomentFacts(prayer: later).moments(since: MomentFacts(prayer: soon)).isEmpty)
+        #expect(MomentFacts(prayer: now).moments(since: MomentFacts(prayer: soon)).map(\.text) == ["Asr · 2:57 PM"])
+        let calm = MomentFacts(claude: .init(percent: 79, isNearLimit: false)), near = MomentFacts(claude: .init(percent: 81, isNearLimit: true))
+        #expect(near.moments(since: calm).map(\.text) == ["Claude 81% used"])
+        #expect(near.moments(since: near).isEmpty && near.moments(since: MomentFacts()).isEmpty)
+    }
+
     @Test func anotherOutputIsNotAVolumeChange() {
         let old = MomentFacts(sound: sound(0.4))
         #expect(MomentFacts(sound: sound(0.5)).moments(since: old).map(\.text) == ["Volume · 50%"])

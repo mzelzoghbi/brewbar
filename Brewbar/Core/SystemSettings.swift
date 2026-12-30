@@ -8,6 +8,9 @@ enum SystemSettings: String {
     case network = "com.apple.Network-Settings.extension"
     case location = "com.apple.settings.PrivacySecurity.extension?Privacy_LocationServices"
 
+    case screenRecording = "com.apple.settings.PrivacySecurity.extension?Privacy_ScreenCapture"
+    case notifications = "com.apple.Notifications-Settings.extension"
+
     func open() {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:\(rawValue)")!)
     }

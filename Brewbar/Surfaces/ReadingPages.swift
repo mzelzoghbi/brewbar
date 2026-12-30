@@ -3,11 +3,17 @@ import SwiftUI
 struct ReadingPage: View {
     let id: ReadingID
     let store: ReadingStore
+    let settings: SettingsStore
     let location: LocationAccess
     let sampler: Sampler
+    let openSettings: (SettingsTab?) -> Void
 
     var body: some View {
         switch id {
+        case .claude: ClaudePage(status: store.claude, now: store.minute, limit: settings.choices.claudeLimit)
+        case .prayer:
+            if let info = store.prayer { PrayerPage(info: info, settings: settings, openSettings: openSettings) } else { missing }
+        case .awake: CaffeinePage(caffeine: store.caffeine, now: store.minute)
         case .wifi:
             if let info = store.wifi { WifiPage(info: info, location: location, sampler: sampler) } else { missing }
         case .bluetooth:
@@ -16,7 +22,7 @@ struct ReadingPage: View {
             if let info = store.sound { SoundPage(info: info) } else { missing }
         case .network:
             if let info = store.network {
-                NetworkPage(info: info, history: store.networkHistory, connection: store.connection)
+                NetworkPage(info: info, history: store.networkHistory, connection: store.connection, tester: store.speedTester)
             } else { missing }
         case .battery:
             if let info = store.battery { BatteryPage(info: info, health: store.batteryHealth) } else { missing }
@@ -25,7 +31,7 @@ struct ReadingPage: View {
         case .memory:
             if let info = store.memory { MemoryPage(info: info) } else { missing }
         case .storage:
-            if let main = store.volumes.first { StoragePage(main: main, volumes: store.volumes) } else { missing }
+            if let main = store.volumes.first { StoragePage(main: main, volumes: store.volumes, activity: store.disk) } else { missing }
         }
     }
 
@@ -144,14 +150,19 @@ private struct ProcessorPage: View {
             Sparkline(values: history, tint: .plum)
             HStack(alignment: .top) {
                 ForEach(Array(zip([L("Load, 1 min"), L("5 min"), L("15 min")], info.load)), id: \.0) { title, value in
-                    stat(title, Format.number(value, digits: 2))
+                    StatText(title: title, value: Format.number(value, digits: 2))
                 }
-                stat(L("Uptime"), Format.uptime(info.uptime))
+                StatText(title: L("Uptime"), value: Format.uptime(info.uptime))
             }
         }
     }
+}
 
-    private func stat(_ title: String, _ value: String) -> some View {
+struct StatText: View {
+    let title: String
+    let value: String
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(title).captionText()
             Text(value).smallStat()
@@ -164,6 +175,8 @@ private struct ProcessorPage: View {
 private struct StoragePage: View {
     let main: VolumeInfo
     let volumes: [VolumeInfo]
+    let activity: DiskActivity?
+    @State private var problem: String?
 
     var body: some View {
         VStack(spacing: 10) {
@@ -174,16 +187,25 @@ private struct StoragePage: View {
             }
             .accessibilityElement(children: .combine)
             MeterBar(fraction: main.usedPercent / 100, tint: .gold)
+            HStack {
+                StatText(title: L("Reading"), value: activity.map { Format.rate($0.reading) } ?? "–")
+                StatText(title: L("Writing"), value: activity.map { Format.rate($0.writing) } ?? "–")
+            }
             RowGroup {
                 ForEach(volumes) { volume in
                     Row(title: volume.name, isFirst: volume.id == main.id) {
                         LineIconView(icon: .storage)
                     } trailing: {
                         Text(Format.disk(volume.free)).bodyText(.semibold)
+                        if volume.canEject {
+                            IconButton(icon: .eject, label: L("Eject %@", volume.name)) {
+                                Task { problem = await volume.eject() }
+                            }
+                        }
                     }
-                    .accessibilityElement(children: .combine)
                 }
             }
+            if let problem { Text(problem).captionText().fixedSize(horizontal: false, vertical: true) }
         }
     }
 }
@@ -336,6 +358,8 @@ private struct NetworkPage: View {
     let info: NetworkInfo
     let history: [Double]
     let connection: Connection?
+    let tester: SpeedTester
+    @State private var delay: Double?
 
     var body: some View {
         VStack(spacing: 10) {
@@ -347,9 +371,35 @@ private struct NetworkPage: View {
             RowGroup {
                 ValueRow(title: L("Connection"), value: connection?.title ?? "–", isFirst: true)
                 ValueRow(title: L("Address"), value: connection?.address ?? "–")
+                ValueRow(title: L("Internet answers in"), value: delay.map(Format.milliseconds) ?? "–")
             }
+            speedTest
             SettingsLink(title: L("Network settings"), page: .network)
         }
+        .task {
+            while !Task.isCancelled {
+                delay = await InternetDelay.measure()
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+    }
+
+    @ViewBuilder private var speedTest: some View {
+        if case .done(let result) = tester.state {
+            HStack {
+                StatText(title: L("Download"), value: Format.megabits(result.down))
+                StatText(title: L("Upload"), value: Format.megabits(result.up))
+                StatText(title: L("Delay"), value: result.delay.map(Format.milliseconds) ?? "–")
+            }
+            .padding(12).lifted(radius: 14)
+        }
+        Button { tester.run() } label: {
+            Text(tester.state == .running ? L("Testing…") : L("Run speed test")).bodyText(.medium).frame(maxWidth: .infinity, minHeight: 32)
+        }
+        .buttonStyle(BrewButtonStyle(kind: .selected))
+        .disabled(tester.state == .running).opacity(tester.state == .running ? 0.6 : 1)
+        Text(tester.state == .failed ? L("The test did not finish. Check your connection and try again.")
+            : L("Takes about 20 seconds and uses real data.")).captionText().frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func speed(_ title: String, _ value: Double) -> some View {

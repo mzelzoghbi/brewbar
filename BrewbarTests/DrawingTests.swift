@@ -64,7 +64,7 @@ struct DrawingTests {
     @Test func lineIconsMatchTheirBox() {
         for icon in LineIcon.allCases {
             let box = SVGPath.parse(icon.rawValue).boundingBoxOfPath
-            #expect(!box.isEmpty && CGRect(x: 0, y: 0, width: 24, height: 24).contains(box), "\(icon)")
+            #expect(!box.isNull && CGRect(x: 0, y: 0, width: 24, height: 24).contains(box), "\(icon)")
         }
         // The battery's body: 18 wide with rounded corners, not a shape with inside out corners.
         #expect(SVGPath.parse(LineIcon.battery.rawValue).boundingBoxOfPath.minX == 1)
@@ -74,7 +74,15 @@ struct DrawingTests {
     @Test func snapshots() throws {
         guard let folder = ProcessInfo.processInfo.environment["SNAPSHOT_DIR"] else { return }
         defer { Language.current = .english }
-        let store = ReadingStore()
+        let now = Date()
+        let claude = ClaudeStatus(link: ClaudeLink(settingsFile: URL(filePath: "/Users/you/.claude/settings.json"), folder: URL(filePath: "/tmp/brewbar-none")))
+        claude.show(ClaudeUsage(session: .init(percent: 62, resetsAt: now + 6480), week: .init(percent: 41, resetsAt: now + 190_000), savedAt: now), isConnected: true)
+        let store = ReadingStore(claude: claude)
+        store.minute = now
+        store.disk = DiskActivity(reading: 12_000_000, writing: 4_000_000)
+        var cairo = Calendar(identifier: .gregorian)
+        cairo.timeZone = TimeZone(identifier: "Africa/Cairo")!
+        store.prayer = PrayerInfo(choices: PrayerChoices(city: "Cairo"), now: cairo.date(from: DateComponents(year: 2027, month: 1, day: 15, hour: 13, minute: 20))!)
         store.hasBattery = true
         store.battery = BatteryInfo(percent: 82, power: .battery, minutes: 312, watts: 9.4, cycles: 187, designCycles: 1000)
         store.batteryHealth = BatteryHealth(maximumCapacity: "94%", condition: "Normal")
@@ -96,7 +104,7 @@ struct DrawingTests {
                                              load: [2.14, 1.96, 1.72], uptime: 533_000, cores: 10, heat: .cool))
         }
         store.volumes = [VolumeInfo(id: "/", name: "Macintosh HD", total: 494_000_000_000, free: 158_000_000_000),
-                         VolumeInfo(id: "/Volumes/A", name: "Archive SSD", total: 2_000_000_000_000, free: 1_200_000_000_000)]
+                         VolumeInfo(id: "/Volumes/A", name: "Archive SSD", total: 2_000_000_000_000, free: 1_200_000_000_000, canEject: true)]
         let settings = SettingsStore(defaults: try #require(UserDefaults(suiteName: "BrewbarTests.snapshots")))
         settings.icon = IconStyle()
 
@@ -115,7 +123,7 @@ struct DrawingTests {
             try bitmap.representation(using: .png, properties: [:])?.write(to: URL(filePath: "\(folder)/\(name)\(dark ? "-dark" : "").png"))
         }
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        let location = LocationAccess(), sampler = Sampler(store: store)
+        let location = LocationAccess(), sampler = Sampler(store: store, settings: settings)
         for language in [Language.english] + (ProcessInfo.processInfo.environment["SNAPSHOT_ALL"] == nil ? [.arabic, .german] : Language.allCases.filter { $0 != .english }) {
         settings.choices.language = language
         let folder = language == .english ? folder : "\(folder)/\(language.rawValue)"
@@ -128,9 +136,33 @@ struct DrawingTests {
                          "panel-\(page?.rawValue ?? "home")", dark: dark, in: folder)
             }
             for tab in SettingsTab.allCases {
-                try save(SettingsView(store: store, settings: settings, tab: tab).frame(width: 780, height: 560),
+                try save(SettingsView(store: store, settings: settings, model: SettingsModel(tab: tab)).frame(width: 780, height: 560),
                          "settings-\(tab.rawValue)", dark: dark, in: folder)
             }
+            let usage = claude.usage
+            for (name, usage, isConnected) in [("off", nil, false), ("waiting", nil, true),
+                                               ("old", ClaudeUsage(session: .init(percent: 62, resetsAt: now + 6480), week: nil, savedAt: now - 7300), true)] as [(String, ClaudeUsage?, Bool)] {
+                claude.show(usage, isConnected: isConnected)
+                let model = PanelModel()
+                model.page = .claude
+                try save(PanelView(store: store, settings: settings, model: model, location: location, sampler: sampler).background(.token(.glass), in: shape),
+                         "claude-\(name)", dark: dark, in: folder)
+            }
+            claude.show(usage, isConnected: true)
+            try save(WelcomeView(store: store, settings: settings, done: {}), "welcome", dark: dark, in: folder)
+            try save(PermissionView().spoken(in: language), "permission", dark: dark, in: folder)
+            let page = StudioTests.samplePage()
+            try save(ThumbnailView(image: page, open: {}, close: {}).spoken(in: language), "thumbnail", dark: dark, in: folder)
+            let document = StudioDocument(image: page)
+            document.look.layout = .above
+            document.look.title = language == .arabic ? "كل العملاء في قائمة هادئة" : "Every customer, one calm list"
+            document.look.subtitle = language == .arabic ? "ابحث وصفِّ وصدِّر الفواتير دون مغادرة الصفحة." : "Search, filter and export billing without leaving the page."
+            document.add(Mark(kind: .hide(.blur, isSecret: false), start: CGPoint(x: 520, y: 180), end: CGPoint(x: 820, y: 230)))
+            document.add(Mark(kind: .hide(.blur, isSecret: true), start: CGPoint(x: 870, y: 180), end: CGPoint(x: 1140, y: 230)))
+            document.add(Mark(kind: .arrow, start: CGPoint(x: 700, y: 620), end: CGPoint(x: 560, y: 480)))
+            document.add(Mark(kind: .step(1), start: CGPoint(x: 1240, y: 120), end: .zero))
+            document.add(Mark(kind: .label(L("Label")), start: CGPoint(x: 720, y: 640), end: .zero))
+            try save(StudioView(document: document, settings: settings).frame(width: 1160, height: 1000), "studio", dark: dark, in: folder)
             // The menu bar, at rest, unfolded and speaking.
             var bar = MenuBarDrawing(glyph: Glyph(style: settings.icon, readings: store.slots(for: settings.icon).map(store.reading), dark: dark),
                                      glyphHeight: settings.icon.points)
