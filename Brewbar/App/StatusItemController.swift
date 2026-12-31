@@ -31,6 +31,7 @@ final class StatusItemController: NSObject {
     private var shown: MenuBarDrawing?
     private let overlay = UnfoldOverlay()
     private var spacer: CGFloat = 0
+    private var opening: Task<Void, Never>?
     private var settling: Task<Void, Never>?
     private var appearanceObserver: NSKeyValueObservation?
     private var hoverDelay: Task<Void, Never>?
@@ -133,7 +134,7 @@ final class StatusItemController: NSObject {
         hoverDelay?.cancel()
         // A pointer that is only passing by changes nothing.
         hoverDelay = Task {
-            try? await Task.sleep(for: .milliseconds(120))
+            try? await Task.sleep(for: .milliseconds(80))
             guard !Task.isCancelled, !isPanelOpen, frame.contains(NSEvent.mouseLocation) else { return }
             unfold()
         }
@@ -220,19 +221,31 @@ final class StatusItemController: NSObject {
     private func unfold(to drawing: MenuBarDrawing) {
         settling?.cancel()
         settling = nil
-        if overlay.isVisible {
-            overlay.update(drawing)
-        } else {
+        // Still making room. What is shown by then is used.
+        guard opening == nil else { return }
+        if overlay.isVisible, drawing.width <= spacer { return overlay.update(drawing) }
+        if !overlay.isVisible {
             guard let imageFrame, let window = item.button?.window else { return }
-            overlay.show(drawing, icon: imageFrame, scale: window.backingScaleFactor)
+            overlay.show(drawing.folded, icon: imageFrame, scale: window.backingScaleFactor)
         }
-        // Only ever wider while open, so the other apps' icons move once.
-        spacer = max(spacer, drawing.width)
-        setSpacer()
+        opening = Task {
+            // Each step waits until the one before is on screen: first both icons, then the room, then the readings.
+            try? await Task.sleep(for: .milliseconds(40))
+            guard !Task.isCancelled, let shown else { return }
+            // Only ever wider while open, so the other apps' icons move once.
+            spacer = max(spacer, shown.width)
+            setSpacer()
+            try? await Task.sleep(for: .milliseconds(60))
+            guard !Task.isCancelled else { return }
+            opening = nil
+            if let shown = self.shown { overlay.update(shown) }
+        }
     }
 
     /// The readings slide back behind the icon, then the item gives its room back, then the real icon takes over.
     private func fold(to drawing: MenuBarDrawing) {
+        opening?.cancel()
+        opening = nil
         overlay.update(drawing)
         guard settling == nil else { return }
         settling = Task {

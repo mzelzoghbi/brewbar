@@ -37,8 +37,19 @@ int main(int argc, char **argv) {
         CGVirtualDisplay *display = [[NSClassFromString(@"CGVirtualDisplay") alloc] initWithDescriptor:descriptor];
         CGVirtualDisplaySettings *settings = [NSClassFromString(@"CGVirtualDisplaySettings") new];
         settings.hiDPI = scale > 1;
-        settings.modes = @[[[NSClassFromString(@"CGVirtualDisplayMode") alloc] initWithWidth:width height:height refreshRate:60]];
+        settings.modes = @[[[NSClassFromString(@"CGVirtualDisplayMode") alloc] initWithWidth:width * scale height:height * scale refreshRate:60],
+                           [[NSClassFromString(@"CGVirtualDisplayMode") alloc] initWithWidth:width height:height refreshRate:60]];
         printf("display %u %d\n", display.displayID, [display applySettings:settings]);
+        sleep(1);
+        // macOS starts without Retina. Ask for the mode with more pixels than points.
+        NSArray *modes = CFBridgingRelease(CGDisplayCopyAllDisplayModes(display.displayID, (CFDictionaryRef)@{(id)kCGDisplayShowDuplicateLowResolutionModes: @YES}));
+        for (id item in modes) {
+            CGDisplayModeRef mode = (__bridge CGDisplayModeRef)item;
+            if (CGDisplayModeGetWidth(mode) == width && CGDisplayModeGetPixelWidth(mode) == width * scale) {
+                printf("mode %d\n", CGDisplaySetDisplayMode(display.displayID, mode, NULL));
+                break;
+            }
+        }
         fflush(stdout);
         dispatch_main();
     }

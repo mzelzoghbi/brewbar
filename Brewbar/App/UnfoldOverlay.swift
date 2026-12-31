@@ -20,7 +20,7 @@ final class UnfoldOverlay {
     var frame: NSRect { NSRect(x: iconFrame.minX - labelsWidth, y: iconFrame.minY, width: iconFrame.width + labelsWidth, height: iconFrame.height) }
 
     private var isStill: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-    private static let unfoldTime = 0.45
+    private static let unfoldTime = 0.42
     var foldTime: Double { isStill ? 0.15 : 0.28 }
 
     init() {
@@ -118,7 +118,8 @@ final class UnfoldOverlay {
         let group = CAAnimationGroup()
         group.animations = [move, fade]
         group.duration = out && !isStill ? Self.unfoldTime : foldTime
-        group.timingFunction = out ? CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.2, 1) : CAMediaTimingFunction(controlPoints: 0.4, 0, 0.6, 1)
+        // A soft start gives the icons of other apps time to move away.
+        group.timingFunction = out ? CAMediaTimingFunction(controlPoints: 0.35, 0, 0.15, 1) : CAMediaTimingFunction(controlPoints: 0.4, 0, 0.6, 1)
         labels.add(group, forKey: "slide")
     }
 }

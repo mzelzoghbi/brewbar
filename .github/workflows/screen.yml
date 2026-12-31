@@ -15,7 +15,7 @@ jobs:
       matrix:
         os: [macos-26, macos-15]
         # An older commit to compare with, and this one.
-        ref: [84cb6e4, '']
+        ref: [84cb6e41976b229f90818ede7fde389d73d5ccd4, '']
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -37,6 +37,9 @@ jobs:
       - name: Use the app
         run: |
           mkdir -p shots
+          # The test Macs come with Reduce Motion on.
+          for d in com.apple.universalaccess; do defaults write $d reduceMotion -bool false || sudo defaults write $d reduceMotion -bool false; done
+          defaults write com.apple.Accessibility ReduceMotionEnabled -bool false; killall cfprefsd universalaccessd || true; sleep 2
           defaults write com.zaplatform.brewbar choices -data 7b226861735365656e57656c636f6d65223a747275657d
           defaults write -g AppleInterfaceStyle Dark
           build/second-display 1440 900 2 > shots/display.txt 2>&1 &
@@ -49,5 +52,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shots-${{ matrix.os }}-${{ matrix.ref || 'new' }}
+          name: shots-${{ matrix.os }}-${{ matrix.ref && 'old' || 'new' }}
           path: shots
