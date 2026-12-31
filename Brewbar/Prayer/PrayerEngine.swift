@@ -51,24 +51,26 @@ struct PrayerMethod: Equatable, Sendable {
     }
 
     var name: String
+    var arabic: String
     var fajr: Double
     var isha: Isha
+    @MainActor var title: String { Language.current == .arabic ? arabic : name }
     /// Minutes the authority adds on top of the calculation.
     var offsets: [Prayer: Int] = [:]
 
-    static let egypt = PrayerMethod(name: "Egyptian General Authority of Survey", fajr: 19.5, isha: .angle(17.5))
-    static let makkah = PrayerMethod(name: "Umm al-Qura", fajr: 18.5, isha: .minutes(90, ramadan: 120))
-    static let dubai = PrayerMethod(name: "Dubai", fajr: 18.2, isha: .angle(18.2), offsets: [.dhuhr: 3, .maghrib: 3])
-    static let kuwait = PrayerMethod(name: "Kuwait", fajr: 18, isha: .angle(17.5))
-    static let qatar = PrayerMethod(name: "Qatar", fajr: 18, isha: .minutes(90, ramadan: 90))
-    static let jordan = PrayerMethod(name: "Jordan", fajr: 18, isha: .angle(18))
-    static let morocco = PrayerMethod(name: "Morocco", fajr: 19, isha: .angle(17), offsets: [.dhuhr: 5, .maghrib: 5])
-    static let tunisia = PrayerMethod(name: "Tunisia", fajr: 18, isha: .angle(18))
-    static let karachi = PrayerMethod(name: "Karachi", fajr: 18, isha: .angle(18))
-    static let league = PrayerMethod(name: "Muslim World League", fajr: 18, isha: .angle(17))
-    static let turkey = PrayerMethod(name: "Diyanet", fajr: 18, isha: .angle(17))
-    static let america = PrayerMethod(name: "ISNA", fajr: 15, isha: .angle(15))
-    static let asia = PrayerMethod(name: "MUIS / Kemenag", fajr: 20, isha: .angle(18))
+    static let egypt = PrayerMethod(name: "Egyptian General Authority of Survey", arabic: "الهيئة المصرية العامة للمساحة", fajr: 19.5, isha: .angle(17.5))
+    static let makkah = PrayerMethod(name: "Umm al-Qura", arabic: "أم القرى", fajr: 18.5, isha: .minutes(90, ramadan: 120))
+    static let dubai = PrayerMethod(name: "Dubai", arabic: "دبي", fajr: 18.2, isha: .angle(18.2), offsets: [.dhuhr: 3, .maghrib: 3])
+    static let kuwait = PrayerMethod(name: "Kuwait", arabic: "الكويت", fajr: 18, isha: .angle(17.5))
+    static let qatar = PrayerMethod(name: "Qatar", arabic: "قطر", fajr: 18, isha: .minutes(90, ramadan: 90))
+    static let jordan = PrayerMethod(name: "Jordan", arabic: "الأردن", fajr: 18, isha: .angle(18))
+    static let morocco = PrayerMethod(name: "Morocco", arabic: "المغرب", fajr: 19, isha: .angle(17), offsets: [.dhuhr: 5, .maghrib: 5])
+    static let tunisia = PrayerMethod(name: "Tunisia", arabic: "تونس", fajr: 18, isha: .angle(18))
+    static let karachi = PrayerMethod(name: "Karachi", arabic: "كراتشي", fajr: 18, isha: .angle(18))
+    static let league = PrayerMethod(name: "Muslim World League", arabic: "رابطة العالم الإسلامي", fajr: 18, isha: .angle(17))
+    static let turkey = PrayerMethod(name: "Diyanet", arabic: "رئاسة الشؤون الدينية التركية", fajr: 18, isha: .angle(17))
+    static let america = PrayerMethod(name: "ISNA", arabic: "الجمعية الإسلامية لأمريكا الشمالية", fajr: 15, isha: .angle(15))
+    static let asia = PrayerMethod(name: "MUIS / Kemenag", arabic: "MUIS / Kemenag", fajr: 20, isha: .angle(18))
 }
 
 struct PrayerDay: Equatable, Sendable {

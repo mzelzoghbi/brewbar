@@ -121,7 +121,7 @@ struct PrayerSettings: View {
                     }
                     .labelsHidden().fixedSize()
                 }
-                ValueRow(title: L("Method"), value: city.method.name)
+                ValueRow(title: L("Method"), value: city.method.title)
                 Row(L("Asr time")) {
                     SegmentedChoice(label: L("Asr time"), options: [(false, L("Standard")), (true, L("Hanafi"))], selection: $settings.choices.prayer.hanafi)
                 }

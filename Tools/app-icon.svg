@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#30343D"/><stop offset="1" stop-color="#14161B"/></linearGradient>
+  </defs>
+  <!-- Apple's Mac grid: an 824 point body on a 1024 point canvas. -->
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#b)"/>
+  <rect x="102" y="102" width="820" height="820" rx="184" fill="none" stroke="#fff" stroke-opacity=".1" stroke-width="4"/>
+  <!-- The slashes of the menu bar icon, in its 24 unit box. -->
+  <g transform="translate(200 200) scale(26)" fill="none" stroke-linecap="round" stroke-width="3.9">
+    <path d="M3.6 17.6 7.20 6.4" stroke="#fff" stroke-opacity=".16"/>
+    <path d="M3.6 17.6 7.200 6.400" stroke="#32FF63"/>
+    <path d="M10.2 17.6 13.80 6.4" stroke="#fff" stroke-opacity=".16"/>
+    <path d="M10.2 17.6 12.432 10.656" stroke="#FF7A4D"/>
+    <path d="M16.8 17.6 20.40 6.4" stroke="#fff" stroke-opacity=".16"/>
+    <path d="M16.8 17.6 18.096 13.568" stroke="#2E9BFF"/>
+  </g>
+</svg>

@@ -28,6 +28,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.zaplatform.brewbar
         PRODUCT_NAME: Brewbar
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
       configs:
         Release:
           ENABLE_HARDENED_RUNTIME: YES
