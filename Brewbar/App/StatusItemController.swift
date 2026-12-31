@@ -2,7 +2,10 @@ import AppKit
 import Observation
 
 /// Owns Brewbar's one menu bar icon and keeps it up to date.
-/// Pointing at it unfolds readings to its left. A moment appears to its right for a few seconds.
+/// Pointing at it unfolds readings to its left. A moment appears there too, for a few seconds.
+///
+/// macOS moves an item about while its width changes. So while anything is unfolded the item itself is an empty,
+/// wider space that only makes room and takes the clicks, and `UnfoldOverlay` draws on top of it.
 @MainActor
 final class StatusItemController: NSObject {
     /// `page` is set when the click landed on an unfolded reading.
@@ -26,6 +29,9 @@ final class StatusItemController: NSObject {
     private let settings: SettingsStore
     private let state = State()
     private var shown: MenuBarDrawing?
+    private let overlay = UnfoldOverlay()
+    private var spacer: CGFloat = 0
+    private var settling: Task<Void, Never>?
     private var appearanceObserver: NSKeyValueObservation?
     private var hoverDelay: Task<Void, Never>?
     private var foldTimer: Timer?
@@ -56,7 +62,17 @@ final class StatusItemController: NSObject {
     /// The icon's frame in screen coordinates.
     var frame: NSRect {
         guard let button = item.button, let window = button.window else { return .zero }
-        return window.convertToScreen(button.convert(button.bounds, to: nil))
+        let bounds = window.convertToScreen(button.convert(button.bounds, to: nil))
+        return overlay.isVisible ? bounds.union(overlay.frame) : bounds
+    }
+
+    /// Where the icon itself is, without anything unfolded.
+    var iconFrame: NSRect { overlay.isVisible ? overlay.iconFrame : frame }
+
+    /// Exactly where the button draws its image, on screen.
+    private var imageFrame: NSRect? {
+        guard let button = item.button, let window = button.window, let cell = button.cell as? NSButtonCell else { return nil }
+        return window.convertToScreen(button.convert(cell.imageRect(forBounds: button.bounds), to: nil))
     }
 
     func setPanelOpen(_ isOpen: Bool) {
@@ -68,9 +84,9 @@ final class StatusItemController: NSObject {
     }
 
     @objc private func clicked() {
-        var click = Click(page: nil, isRight: NSApp.currentEvent?.type == .rightMouseDown, frame: frame)
+        var click = Click(page: nil, isRight: NSApp.currentEvent?.type == .rightMouseDown, frame: iconFrame)
         if let shown, state.isUnfolded {
-            let start = click.frame.midX - shown.width / 2
+            let start = overlay.iconFrame.minX - shown.labelsWidth
             if let hit = shown.reading(at: NSEvent.mouseLocation.x - start) {
                 click.page = hit.id
                 click.frame = NSRect(x: start + hit.x, y: click.frame.minY, width: hit.width, height: click.frame.height)
@@ -83,9 +99,12 @@ final class StatusItemController: NSObject {
     // MARK: Moments
 
     func say(_ moment: Moment) {
-        guard !settings.choices.silenced.contains(moment.kind), !isPanelOpen, !state.isUnfolded else { return }
+        guard !settings.choices.silenced.contains(moment.kind), !isPanelOpen, !state.isUnfolded, isOnScreen else { return }
         if state.moments.add(moment) { startMomentTimer() }
     }
+
+    /// False while a full screen app or a sleeping display hides the menu bar.
+    private var isOnScreen: Bool { item.button?.window?.occlusionState.contains(.visible) ?? false }
 
     private func startMomentTimer() {
         momentTimer?.invalidate()
@@ -176,20 +195,69 @@ final class StatusItemController: NSObject {
         }
         var next = MenuBarDrawing(glyph: Glyph(style: style, readings: stepped, dark: button.effectiveAppearance.isDark),
                                   glyphHeight: style.points, number: style.showsNumber ? readings[0].valueText : nil)
+        var labels: [MenuBarDrawing.Label] = []
         if state.isUnfolded {
-            let labels = settings.choices.unfold.filter(store.available.contains).map { id in
+            let all = settings.choices.unfold.filter(store.available.contains).map { id in
                 MenuBarDrawing.Label(id: id, icon: id.icon, tint: id.tint, text: store.reading(id).valueText)
             }
             // Decide what fits once, so readings do not come and go while the pointer is on them.
-            let kept = shown?.unfolded.compactMap(\.id) ?? []
-            next.unfolded = kept.isEmpty ? Self.fitting(labels, room: room) : labels.filter { $0.id.map(kept.contains) ?? false }
+            let kept = shown?.labels.filter { $0.id != nil } ?? []
+            labels = kept.isEmpty ? Self.fitting(all, room: room) : kept.compactMap { old in
+                guard var label = all.first(where: { $0.id == old.id }) else { return nil }
+                label.minWidth = MenuBarDrawing.width(of: old)
+                return label
+            }
         } else if let moment = state.moments.current {
-            next.moment = MenuBarDrawing.Label(id: nil, icon: moment.icon, tint: moment.tint, text: moment.text)
+            labels = Self.fitting([MenuBarDrawing.Label(id: nil, icon: moment.icon, tint: moment.tint, text: moment.text)], room: room)
         }
+        next.labels = labels
         button.setAccessibilityLabel("Brewbar. " + readings.map(\.spokenText).joined(separator: ", "))
         guard next != shown else { return }
         shown = next
-        button.image = next.image()
+        if !labels.isEmpty { unfold(to: next) } else if overlay.isVisible { fold(to: next) } else { button.image = next.image() }
+    }
+
+    private func unfold(to drawing: MenuBarDrawing) {
+        settling?.cancel()
+        settling = nil
+        if overlay.isVisible {
+            overlay.update(drawing)
+        } else {
+            guard let imageFrame, let window = item.button?.window else { return }
+            overlay.show(drawing, icon: imageFrame, scale: window.backingScaleFactor)
+        }
+        // Only ever wider while open, so the other apps' icons move once.
+        spacer = max(spacer, drawing.width)
+        setSpacer()
+    }
+
+    /// The readings slide back behind the icon, then the item gives its room back, then the real icon takes over.
+    private func fold(to drawing: MenuBarDrawing) {
+        overlay.update(drawing)
+        guard settling == nil else { return }
+        settling = Task {
+            try? await Task.sleep(for: .seconds(overlay.foldTime))
+            guard !Task.isCancelled else { return }
+            spacer = 0
+            setSpacer()
+            // macOS slides the item back in its own time.
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(50))
+                guard !Task.isCancelled else { return }
+                if let now = imageFrame, abs(now.minX - overlay.iconFrame.minX) < 1 { break }
+            }
+            item.button?.image = shown?.image()
+            // Both are drawn for a moment, so there is never a frame with no icon.
+            try? await Task.sleep(for: .milliseconds(60))
+            guard !Task.isCancelled else { return }
+            overlay.hide()
+            settling = nil
+        }
+    }
+
+    private func setSpacer() {
+        let size = NSSize(width: max(spacer, shown?.folded.width ?? 0), height: MenuBarDrawing.height)
+        item.button?.image = NSImage(size: size, flipped: false) { _ in true }
     }
 }
 

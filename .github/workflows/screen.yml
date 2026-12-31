@@ -1,0 +1,53 @@
+# Runs the app on real screens of different macOS versions, points and clicks, and keeps the pictures.
+name: Screen test
+on:
+  workflow_dispatch:
+  push:
+    branches: [screen-test]
+
+permissions:
+  contents: read
+
+jobs:
+  screen:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15]
+        # An older commit to compare with, and this one.
+        ref: [84cb6e4, '']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          path: app
+      - run: brew install xcodegen
+      - name: Build
+        run: |
+          sw_vers; X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1); [ -z "$X" ] || sudo xcode-select -s "$X"; xcodebuild -version
+          mkdir -p build
+          swiftc Tools/drive.swift -o build/drive
+          swiftc Tools/neighbours.swift -o build/neighbours
+          clang -fobjc-arc -framework Foundation -framework CoreGraphics Tools/second-display.m -o build/second-display -Wl,-undefined,dynamic_lookup
+          cd app && xcodegen generate
+          xcodebuild -project Brewbar.xcodeproj -scheme Brewbar -configuration Release -derivedDataPath build/dd build CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= ONLY_ACTIVE_ARCH=YES 2>&1 | grep -E "error:|BUILD"
+      - name: Use the app
+        run: |
+          mkdir -p shots
+          defaults write com.zaplatform.brewbar choices -data 7b226861735365656e57656c636f6d65223a747275657d
+          defaults write -g AppleInterfaceStyle Dark
+          build/second-display 1440 900 2 > shots/display.txt 2>&1 &
+          sleep 4
+          open app/build/dd/Build/Products/Release/Brewbar.app; sleep 4
+          build/neighbours &
+          sleep 3
+          build/drive shots 2>&1 | tee shots/log.txt || true
+          pgrep -l Brewbar; ls ~/Library/Logs/DiagnosticReports | grep -i brewbar || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.os }}-${{ matrix.ref || 'new' }}
+          path: shots

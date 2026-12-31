@@ -63,11 +63,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func openPanel() { panel.open(under: statusItem.frame, on: statusItem.item.button?.window?.screen) }
+    private func openPanel() { panel.open(under: statusItem.iconFrame, on: statusItem.item.button?.window?.screen) }
 
     private func perform(_ action: ShortcutAction) {
         switch action {
-        case .open: panel.toggle(under: statusItem.frame, on: statusItem.item.button?.window?.screen)
+        case .open: panel.toggle(under: statusItem.iconFrame, on: statusItem.item.button?.window?.screen)
         case .area: panel.close(); capture.start(.area)
         case .window: panel.close(); capture.start(.window)
         case .screen: panel.close(); capture.start(.screen)

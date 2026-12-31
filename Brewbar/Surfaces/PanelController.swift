@@ -52,6 +52,7 @@ final class PanelController: NSObject {
         }, onResize: { [weak self] in self?.fit(height: $0.height) })
         let host = NSHostingView(rootView: view)
         host.sizingOptions = []
+        host.safeAreaRegions = []
         backdrop.setContent(host)
         window.contentView = backdrop
     }
@@ -66,32 +67,20 @@ final class PanelController: NSObject {
         self.anchor = anchor
         visible = screen.visibleFrame
         model.page = page
-        guard !isOpen else {
-            window.setFrame(frame, display: true)
-            return
-        }
+        guard !isOpen else { return place() }
         isOpen = true
         onVisibilityChange(true)
-        window.contentView?.layoutSubtreeIfNeeded()
-
-        let end = frame
-        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        window.alphaValue = 0
-        window.setFrame(still ? end : end.offsetBy(dx: 0, dy: 10), display: true)
-        window.makeKeyAndOrderFront(nil)
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = still ? 0.12 : 0.28
-            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.2, 1)
-            window.animator().alphaValue = 1
-            window.animator().setFrame(self.frame, display: true)
-        } completionHandler: { [weak self] in
-            // An interrupted animation must not leave the panel out of place.
-            MainActor.assumeIsolated {
-                guard let self, self.isOpen else { return }
-                self.window.alphaValue = 1
-                self.window.setFrame(self.frame, display: true)
-            }
+        // Twice, because the first layout may report a new height.
+        for _ in 0..<2 {
+            window.contentView?.layoutSubtreeIfNeeded()
+            place()
         }
+        // Only the picture moves. Animating the window's frame would fight with changes of its height.
+        window.alphaValue = 1
+        window.makeKeyAndOrderFront(nil)
+        // No focus ring until someone uses the keyboard.
+        window.makeFirstResponder(nil)
+        backdrop.appear(isStill: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         // Clicks in other apps. Mouse monitors need no permission.
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -118,7 +107,12 @@ final class PanelController: NSObject {
     private func fit(height: CGFloat) {
         guard height > 0, height != self.height else { return }
         self.height = height
-        if isOpen { window.setFrame(frame, display: true) }
+        if isOpen { place() }
+    }
+
+    private func place() {
+        window.setFrame(frame, display: true)
+        window.invalidateShadow()
     }
 
     private var frame: NSRect {
@@ -141,10 +135,39 @@ final class GlassBackdrop: NSView {
     private let settings: SettingsStore
     private var content: NSView?
 
+    /// SwiftUI and glass each have their own idea of resizing. Here everything simply fills the panel.
+    override func layout() {
+        super.layout()
+        for view in subviews { view.frame = bounds }
+    }
+
+    func appear(isStill: Bool) {
+        guard let layer else { return }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        let group = CAAnimationGroup()
+        group.animations = [fade]
+        if !isStill {
+            // Grows a little from the top edge, where the icon is. It never leaves the window, so nothing is cut off.
+            let grow = CABasicAnimation(keyPath: "transform")
+            let start = CATransform3DMakeTranslation(bounds.width * 0.02, layer.isGeometryFlipped ? 0 : bounds.height * 0.04, 0)
+            grow.fromValue = CATransform3DScale(start, 0.96, 0.96, 1)
+            group.animations?.append(grow)
+        }
+        group.duration = isStill ? 0.12 : 0.28
+        group.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.2, 1)
+        layer.add(group, forKey: "appear")
+    }
+
     init(radius: CGFloat, settings: SettingsStore) {
         self.radius = radius
         self.settings = settings
         super.init(frame: .zero)
+        wantsLayer = true
+        // Nothing may show outside the rounded corners.
+        layer?.cornerRadius = radius
+        layer?.cornerCurve = .continuous
+        layer?.masksToBounds = true
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(rebuild),
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
@@ -176,8 +199,8 @@ final class GlassBackdrop: NSView {
         } else if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView()
             glass.cornerRadius = radius
-            glass.contentView = content
             fill(self, with: glass)
+            fill(self, with: content)
         } else {
             let blur = NSVisualEffectView()
             blur.material = .popover

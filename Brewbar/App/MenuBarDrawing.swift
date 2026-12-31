@@ -1,6 +1,7 @@
 import AppKit
 
-/// What the menu bar shows: the icon, and beside it either the unfolded readings or a moment.
+/// What the menu bar shows: the icon, and to its left either the unfolded readings or a moment.
+/// The icon is always at the right end, where macOS keeps an item in place when its width changes.
 struct MenuBarDrawing: Equatable {
     struct Label: Equatable {
         /// Nil for a moment.
@@ -8,6 +9,8 @@ struct MenuBarDrawing: Equatable {
         var icon: LineIcon
         var tint: Token
         var text: String
+        /// Keeps its place when the text gets shorter, so the others do not shake.
+        var minWidth: CGFloat = 0
     }
 
     static let height: CGFloat = 22
@@ -19,15 +22,12 @@ struct MenuBarDrawing: Equatable {
     var glyphHeight: CGFloat
     var number: String?
     /// Left of the icon, in order.
-    var unfolded: [Label] = []
-    /// Right of the icon.
-    var moment: Label?
+    var labels: [Label] = []
 
     private struct Layout {
         var labels: [(label: Label, x: CGFloat, width: CGFloat)] = []
         var glyphX: CGFloat = 0
         var numberX: CGFloat = 0
-        var momentX: CGFloat = 0
         var width: CGFloat = 0
     }
 
@@ -40,11 +40,11 @@ struct MenuBarDrawing: Equatable {
         ceil((text as NSString).size(withAttributes: attributes(.black)).width)
     }
 
-    static func width(of label: Label) -> CGFloat { padding * 2 + iconSide + gap + width(label.text) }
+    static func width(of label: Label) -> CGFloat { max(label.minWidth, padding * 2 + iconSide + gap + width(label.text)) }
 
     private var layout: Layout {
         var result = Layout(), x: CGFloat = 0
-        for label in unfolded {
+        for label in labels {
             let width = Self.width(of: label)
             result.labels.append((label, x, width))
             x += width
@@ -57,15 +57,31 @@ struct MenuBarDrawing: Equatable {
             result.numberX = x + Self.gap
             x = result.numberX + Self.width(number)
         }
-        if let moment {
-            result.momentX = x
-            x += Self.width(of: moment)
-        }
         result.width = x
         return result
     }
 
     var width: CGFloat { layout.width }
+
+    /// The part left of the icon.
+    var labelsWidth: CGFloat { labels.reduce(0) { $0 + Self.width(of: $1) } }
+
+    /// The icon alone.
+    var folded: MenuBarDrawing {
+        var copy = self
+        copy.labels = []
+        return copy
+    }
+
+    /// The labels alone.
+    func labelsImage() -> NSImage {
+        let layout = layout
+        return NSImage(size: NSSize(width: max(1, labelsWidth), height: Self.height), flipped: true) { _ in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            for item in layout.labels { draw(item.label, at: item.x, ink: Token.ink.cgColor(dark: glyph.dark), in: context) }
+            return true
+        }
+    }
 
     /// The unfolded reading at a distance from the left edge, and where it sits.
     func reading(at x: CGFloat) -> (id: ReadingID, x: CGFloat, width: CGFloat)? {
@@ -83,11 +99,10 @@ struct MenuBarDrawing: Equatable {
             glyph.draw(in: context, at: CGPoint(x: layout.glyphX, y: (Self.height - glyph.fitted(height: glyphHeight).height) / 2),
                        height: glyphHeight)
             if let number { draw(number, at: layout.numberX, ink: ink) }
-            if let moment { draw(moment, at: layout.momentX, ink: ink, in: context) }
             return true
         }
         // Mono is a template, so macOS tints it like any other menu bar icon. A template has no room for colour.
-        image.isTemplate = glyph.style.palette == .mono && unfolded.isEmpty && moment == nil
+        image.isTemplate = glyph.style.palette == .mono && labels.isEmpty
         return image
     }
 

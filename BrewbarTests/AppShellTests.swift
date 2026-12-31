@@ -69,6 +69,69 @@ struct AppShellTests {
         for window in NSApp.windows where !before.contains(ObjectIdentifier(window)) { window.close() }
     }
 
+    /// The panel must be exactly as tall as what is in it, with the first row at the top, whatever happens around it.
+    @Test func panelAlwaysFitsItsContent() async throws {
+        let name = "BrewbarTests.panel", defaults = try #require(UserDefaults(suiteName: name))
+        defaults.removePersistentDomain(forName: name)
+        let settings = SettingsStore(defaults: defaults)
+        let claude = ClaudeStatus(link: ClaudeLink(settingsFile: URL(filePath: "/tmp/brewbar-none/settings.json"), folder: URL(filePath: "/tmp/brewbar-none")))
+        let store = ReadingStore(claude: claude), sampler = Sampler(store: store, settings: settings)
+        sampler.start()
+        sampler.stop()
+        let before = Set(NSApp.windows.map(ObjectIdentifier.init))
+        let panel = PanelController(store: store, settings: settings, location: LocationAccess(), sampler: sampler, openSettings: { _ in }, capture: { _ in })
+        let window = try #require(NSApp.windows.first { !before.contains(ObjectIdentifier($0)) })
+        let screen = try #require(NSScreen.main), anchor = NSRect(x: 700, y: screen.visibleFrame.maxY, width: 32, height: 24)
+
+        func check(_ name: String) async throws {
+            try await Task.sleep(for: .milliseconds(450))
+            let content = NSHostingView(rootView: PanelView(store: store, settings: settings, model: panel.model, location: LocationAccess(), sampler: sampler))
+            #expect(abs(window.frame.height - content.fittingSize.height) < 1, "\(name)")
+            #expect(abs(window.frame.maxY - (screen.visibleFrame.maxY - PanelController.gap)) < 1, "\(name)")
+            func check(_ view: NSView) {
+                for child in view.subviews { #expect(child.frame == view.bounds, "\(name) \(type(of: child))") }
+            }
+            check(try #require(window.contentView))
+        }
+        for delay in [0, 40, 150, 290] {
+            store.hasBattery = true
+            panel.open(under: anchor, on: screen)
+            try await Task.sleep(for: .milliseconds(delay))
+            store.hasBattery = false
+            try await check("a row goes after \(delay)")
+            panel.model.page = .wifi
+            try await check("page")
+            panel.close()
+            store.hasBattery = true
+            panel.open(under: anchor, on: screen)
+            try await check("a row comes back while closed")
+            settings.choices.usesGlass.toggle()
+            settings.choices.language = settings.language == .english ? .arabic : .english
+            try await check("glass and language")
+            panel.close()
+        }
+        settings.choices.language = .english
+        window.close()
+    }
+
+    /// The icon keeps its place while readings unfold beside it, and gets the clicks meant for it.
+    @Test func iconStaysWhileUnfolding() async throws {
+        let icon = Glyph(style: IconStyle(), readings: [ReadingID.battery, .processor, .memory].map { Reading(id: $0, percent: 50, valueText: "") }, dark: false)
+        var drawing = MenuBarDrawing(glyph: icon, glyphHeight: 18.5)
+        let overlay = UnfoldOverlay(), place = NSRect(x: 600, y: 500, width: drawing.width, height: 22)
+        drawing.labels = [ReadingID.network, .sound].map { .init(id: $0, icon: $0.icon, tint: $0.tint, text: "82%") }
+        overlay.show(drawing, icon: place, scale: 2)
+        #expect(overlay.iconFrame == place && overlay.frame.maxX == place.maxX && overlay.frame.width == drawing.width)
+        try await settle()
+        drawing.labels[1].text = "100%"
+        overlay.update(drawing)
+        #expect(overlay.iconFrame == place && overlay.frame.maxX == place.maxX)
+        overlay.update(drawing.folded)
+        #expect(overlay.iconFrame == place)
+        overlay.hide()
+        #expect(!overlay.isVisible)
+    }
+
     @Test func panelStaysOnScreenAndUnderTheIcon() {
         let visible = NSRect(x: 0, y: 0, width: 1440, height: 868)
         let size = NSSize(width: 372, height: 260)

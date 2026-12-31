@@ -110,7 +110,7 @@ struct ModuleTests {
         #expect(StatusItemController.fitting(labels, room: one * 2 + 1).map(\.id) == [.sound, .battery])
         #expect(StatusItemController.fitting(labels, room: 5).isEmpty)
         let readings = [ReadingID.battery, .processor, .memory].map { Reading(id: $0, percent: 50, valueText: "") }
-        let bar = MenuBarDrawing(glyph: Glyph(style: IconStyle(), readings: readings, dark: false), glyphHeight: 18.5, unfolded: labels)
+        let bar = MenuBarDrawing(glyph: Glyph(style: IconStyle(), readings: readings, dark: false), glyphHeight: 18.5, labels: labels)
         #expect(bar.reading(at: 2)?.id == .network)
         #expect(bar.reading(at: one * 2 + 3)?.id == .battery)
         #expect(bar.reading(at: one * 3 + 3) == nil)

@@ -38,6 +38,9 @@ struct PanelView: View {
         .frame(width: Self.width)
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { onResize($0) }
+        // While the window catches up with a new height, the top must stay the top.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .ignoresSafeArea()
     }
 }
 

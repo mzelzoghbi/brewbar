@@ -167,10 +167,9 @@ struct DrawingTests {
             var bar = MenuBarDrawing(glyph: Glyph(style: settings.icon, readings: store.slots(for: settings.icon).map(store.reading), dark: dark),
                                      glyphHeight: settings.icon.points)
             try save(Image(nsImage: bar.image()), "bar-rest", dark: dark, in: folder)
-            bar.unfolded = settings.choices.unfold.map { .init(id: $0, icon: $0.icon, tint: $0.tint, text: store.reading($0).valueText) }
+            bar.labels = settings.choices.unfold.map { .init(id: $0, icon: $0.icon, tint: $0.tint, text: store.reading($0).valueText) }
             try save(Image(nsImage: bar.image()), "bar-unfolded", dark: dark, in: folder)
-            bar.unfolded = []
-            bar.moment = .init(id: nil, icon: .microphone, tint: .gold, text: L("Microphone in use"))
+            bar.labels = [.init(id: nil, icon: .microphone, tint: .gold, text: L("Microphone in use"))]
             try save(Image(nsImage: bar.image()), "bar-moment", dark: dark, in: folder)
         }
         }
