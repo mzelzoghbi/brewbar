@@ -130,6 +130,8 @@ struct NotificationsDenied: View {
 /// The sun over the day, with a dot for each prayer. Time runs left to right in every language.
 struct SunPath: View {
     let info: PrayerInfo
+    /// The sun's glow is this wide.
+    private static let margin: CGFloat = 14
 
     private func hours(_ date: Date) -> Double {
         var calendar = Calendar(identifier: .gregorian)
@@ -140,7 +142,10 @@ struct SunPath: View {
 
     var body: some View {
         let noon = hours(info.today[.dhuhr]), now = hours(info.now)
-        Canvas { context, size in
+        Canvas { context, full in
+            // The canvas is larger than its place, so the sun is whole at midnight too.
+            context.translateBy(x: Self.margin, y: Self.margin)
+            let size = CGSize(width: full.width - Self.margin * 2, height: full.height - Self.margin * 2)
             func y(_ hour: Double) -> CGFloat { size.height * 0.52 - cos((hour - noon) / 12 * .pi) * size.height * 0.4 }
             func point(_ hour: Double) -> CGPoint { CGPoint(x: hour / 24 * size.width, y: y(hour)) }
             func curve(to end: Double) -> Path {
@@ -166,6 +171,7 @@ struct SunPath: View {
             dot(now, 14, .token(.gold).opacity(0.25))
             dot(now, 9, .token(.gold))
         }
+        .padding(-Self.margin)
         .frame(height: 112)
         .accessibilityHidden(true)
     }
